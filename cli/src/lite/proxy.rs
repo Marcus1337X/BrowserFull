@@ -184,7 +184,7 @@ fn detect(proxy: &str) -> Result<Value> {
     if !output.status.success() {
         return Err(match output.status.code() {
             Some(28) => "检测超时，未保存",
-            Some(5 | 6 | 7) => "无法连接，请检查地址和端口",
+            Some(5..=7) => "无法连接，请检查地址和端口",
             Some(67 | 97) => "代理握手失败，请检查协议和账号",
             _ => "出口检测失败，请检查网络和代理凭据",
         }

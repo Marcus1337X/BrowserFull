@@ -139,6 +139,7 @@ impl ChromeProcess {
     pub fn for_test(child: Child) -> Self {
         Self {
             child,
+            socks_relay: None,
             ws_url: String::new(),
             temp_user_data_dir: None,
             temp_nss_home: None,
@@ -154,6 +155,7 @@ impl ChromeProcess {
     pub fn for_test_in_group(child: Child, pgid: Option<i32>) -> Self {
         Self {
             child,
+            socks_relay: None,
             ws_url: String::new(),
             temp_user_data_dir: None,
             temp_nss_home: None,
