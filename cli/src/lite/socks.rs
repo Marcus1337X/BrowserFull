@@ -244,11 +244,17 @@ mod tests {
             let request = b"\x05\x01\x00\x03\x06a.test\x01\xbbhello";
             client.write_all(request).await.unwrap();
             let mut remote = accept_auth(&listener, 0).await;
-            let mut bytes = vec![0; request.len()];
+            // The proxy must acknowledge CONNECT before the relay forwards
+            // application data, even when the client pipelined it.
+            let connect_len = request.len() - b"hello".len();
+            let mut bytes = vec![0; connect_len];
             remote.read_exact(&mut bytes).await.unwrap();
-            assert_eq!(bytes.as_slice(), request);
+            assert_eq!(bytes.as_slice(), &request[..connect_len]);
             let reply = b"\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x50world";
             remote.write_all(reply).await.unwrap();
+            let mut payload = [0; 5];
+            remote.read_exact(&mut payload).await.unwrap();
+            assert_eq!(&payload, b"hello");
             let mut bytes = vec![0; reply.len()];
             client.read_exact(&mut bytes).await.unwrap();
             assert_eq!(bytes.as_slice(), reply);

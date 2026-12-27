@@ -57,7 +57,7 @@ jobs:
         run: cargo test --locked --workspace --features upstream-cli-tests --test cli_integration mcp_call_cli::explicit_unlimited_max_sessions_reaches_tool_subprocesses -- --exact --nocapture
       - shell: pwsh
         timeout-minutes: 15
-        run: cargo test --locked --workspace --features upstream-cli-tests 2>&1 | Tee-Object -FilePath tests.log
+        run: cargo test --locked --workspace --features upstream-cli-tests --no-fail-fast 2>&1 | Tee-Object -FilePath tests.log
       - uses: actions/cache/save@v4
         if: always() && !cancelled()
         continue-on-error: true
