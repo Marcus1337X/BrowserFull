@@ -208,6 +208,7 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         }})()""")
         assert not probe_result.get("isError"), probe_result
         probe = json_text(probe_result)
+        assert isinstance(probe, dict), probe_result["content"]
         mapped_url = alias.replace("/start", "/final")
         host = probe["hostname"]
         assert host.endswith(".invalid") and probe["file"] == host
