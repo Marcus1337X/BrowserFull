@@ -257,12 +257,12 @@ impl Mapper<'_> {
         {
             return Ok(false);
         }
-        Ok(self.c.prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM virtual_domains WHERE env=? AND domain=?)",
-        )?.query_row(
-            params![self.id, name],
-            |r| r.get(0),
-        )?)
+        Ok(self
+            .c
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM virtual_domains WHERE env=? AND domain=?)",
+            )?
+            .query_row(params![self.id, name], |r| r.get(0))?)
     }
 
     fn form(&self, s: &str, scheme: &str, depth: usize) -> Result<String> {
@@ -381,9 +381,12 @@ impl Mapper<'_> {
         if matches!(key, "host" | ":authority") && !s.contains([' ', '/']) {
             return self.host(s, scheme);
         }
-        if self.check.is_none() && !matches!(key, "type" | "method" | "event" | "tool" | "session")
-            && s.len() <= 63 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            && (matches!(s, "localhost" | "intranet") || self.known(&s.to_ascii_lowercase())?) {
+        if self.check.is_none()
+            && !matches!(key, "type" | "method" | "event" | "tool" | "session")
+            && s.len() <= 63
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            && (matches!(s, "localhost" | "intranet") || self.known(&s.to_ascii_lowercase())?)
+        {
             return self.domain(s);
         }
         if matches!(

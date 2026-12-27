@@ -881,7 +881,10 @@ mod mapping_tests {
         let seq = body.seq;
         body.finish(&c, None)?;
 
-        c.execute("UPDATE bodies SET error=? WHERE seq=?", params!["诊断信息（example.test）",seq])?;
+        c.execute(
+            "UPDATE bodies SET error=? WHERE seq=?",
+            params!["诊断信息（example.test）", seq],
+        )?;
         let mut bytes = Vec::new();
         let mut offset = 0;
         let mut digest = None;
