@@ -150,36 +150,6 @@ component LogRow inherits Rectangle {
     }
     Rule { y: parent.height - 1px;}
 }
-export component FrameViewer inherits Window {
-    title: "BrowserLite · 画面";
-    no-frame: true;
-    background: black;
-    preferred-width: 800px;
-    preferred-height: 450px;
-    in property <image> frame;
-    in property <bool> reconnecting;
-    callback dismiss();
-    forward-focus: keys;
-    keys := FocusScope {
-        key-pressed(event) => {
-            if event.text == Key.Escape { root.dismiss(); return accept; }
-            return reject;
-        }
-    }
-    if !root.reconnecting: Image {
-        width: parent.width; height: parent.height;
-        source: root.frame; image-fit: fill;
-    }
-    if root.reconnecting: Label {
-        text: "画面重连中…"; horizontal-alignment: center; color: #adb1ba;
-    }
-    Rectangle { border-width: 1px; border-color: #74767b; }
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.dismiss(); }
-    }
-}
-
 export component Monitor inherits Window {
     title: ready ? "BrowserLite  ·  就绪" : "BrowserLite  ·  环境监视器";
     preferred-width: 1040px; preferred-height: 780px;
@@ -202,7 +172,6 @@ export component Monitor inherits Window {
     private property <string> feed: page == 1 && !root.minimized && selection >= 0 && current.running ? current.key : "";
     callback start-profile(string);
     callback watch-feed(string);
-    callback expand-frame();
     changed feed => { root.watch-feed(root.feed); }
     in-out property <int> selection: -1;
     in-out property <string> toast;
@@ -543,12 +512,15 @@ export component Monitor inherits Window {
                 text: !root.current.running ? "环境未运行" : root.unavailable ? "画面重连中…" : "正在连接…";
                 horizontal-alignment: center; color: #adb1ba;
             }
-            TouchArea {
-                enabled: root.has-frame;
-                mouse-cursor: pointer;
-                clicked => { root.expand-frame(); }
-            }
         }
+    }
+    // Keep preview input local, including double clicks and context clicks.
+    if root.page == 1: TouchArea {
+        x: 0; y: root.top;
+        width: root.width; height: root.height - root.top - root.bar;
+        clicked => {}
+        double-clicked => {}
+        pointer-event(event) => {}
     }
     if root.dialog != 0: Rectangle {
         border-radius: 13px; background: root.dialog == 5 ? transparent : #14213838;

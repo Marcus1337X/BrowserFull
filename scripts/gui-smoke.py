@@ -90,34 +90,54 @@ def window_bounds(handle):
     return bounds.left, bounds.top, bounds.right, bounds.bottom
 
 
-def preview_round_trips():
+def preview_read_only(ident):
+    def evaluate(expression):
+        result = tool("browserlite_debug", session=str(ident), method="Runtime.evaluate",
+                      params={"expression": expression, "returnByValue": True})
+        assert not result.get("isError"), result
+        return json.loads(result["content"][0]["text"])["result"]["value"]
+
+    gdi = ctypes.WinDLL("gdi32")
+    user.GetDC.restype = wintypes.HDC
+    gdi.GetPixel.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int]
+    user.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+
+    def pixel():
+        dc = user.GetDC(hwnd)
+        try:
+            color = gdi.GetPixel(dc, round(mid*scale), round(height*scale/2))
+            return (color & 255, (color >> 8) & 255)
+        finally:
+            user.ReleaseDC(hwnd, dc)
+
+    assert evaluate("window.hits=0;document.addEventListener('pointerdown',()=>window.hits++);"
+                    "document.body.style.background='red';true")
     click(80, row)
     click(first_tab + 90 + gap, TOP / 2)
-
-    def open_view():
-        if not preview_window():
-            click(mid, height / 2)
-        return preview_window()
-
+    wait(lambda: pixel()[0]>200 and pixel()[1]<50, 15)
     for maximized in (False, True):
         if maximized:
             user.ShowWindow(hwnd, 3)
             wait(lambda: user.IsZoomed(hwnd))
             time.sleep(.5)
         before = window_bounds(hwnd)
-        for y in (sh / 2, 12):
-            wait(open_view, 15)
-            view = preview_window()
-            wait(lambda: window_bounds(view) == (0, 0, sw, sh))
-            click(sw / scale / 2, y / scale, target=view)
-            wait(lambda: not preview_window())
-            time.sleep(.5)
-            assert bool(user.IsZoomed(hwnd)) == maximized
-            assert window_bounds(hwnd) == before
+        click(mid, height/2)
+        click(mid, height/2, True)
+        point = round(height*scale/2) << 16 | round(mid*scale)
+        for _ in range(2):
+            assert user.PostMessageW(hwnd, 0x201, 1, point)
+            assert user.PostMessageW(hwnd, 0x202, 0, point)
+        time.sleep(.5)
+        assert not preview_window() and window_bounds(hwnd)==before
+        assert bool(user.IsZoomed(hwnd)) == maximized
+        assert evaluate("window.hits") == 0
     user.ShowWindow(hwnd, 9)
     wait(lambda: not user.IsZoomed(hwnd))
-    click(first_tab, TOP / 2)
-    print("Preview closes on single click and preserves normal and maximized bounds")
+    time.sleep(5)
+    assert evaluate("document.body.style.background='lime';true")
+    wait(lambda: pixel()[1]>200 and pixel()[0]<50, 7)
+    click(first_tab, TOP/2)
+    print("Read-only preview updates after idle and ignores clicks without forwarding or zooming")
 
 
 def envs():
@@ -362,7 +382,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             actual = json.loads(refreshed["content"][0]["text"])["network"]["observed"]
             assert actual["memory"] == measured["memory"] and actual["cores"] == measured["cores"]
             print("GUI session measurements on loopback passed")
-            preview_round_trips()
+            preview_read_only(ident)
             mcp.stdin.close()
             mcp.wait(timeout=12)
             assert gui_running()

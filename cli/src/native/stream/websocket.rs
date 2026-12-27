@@ -478,6 +478,8 @@ async fn handle_ws_client(
                         tokio_tungstenite::tungstenite::http::StatusCode::NOT_FOUND;
                     return Err(reject);
                 }
+                resp.headers_mut()
+                    .insert("x-browserlite-adaptive", "1".parse().unwrap());
                 preview = true;
                 resp.headers_mut()
                     .insert("x-browserlite-preview", "1".parse().unwrap());
@@ -493,7 +495,7 @@ async fn handle_ws_client(
     if preview {
         // Keep snapshots outside the dashboard count: registering a viewer
         // there would enable continuous Page.startScreencast and remote input.
-        super::preview::serve(ws_stream, client_slot, cdp_session_id, shutdown_rx).await;
+        super::preview::serve(ws_stream, client_slot, cdp_session_id, idle_activity, shutdown_rx).await;
         return;
     }
 
