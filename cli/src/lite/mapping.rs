@@ -174,8 +174,8 @@ mod tests {
         register(&c, &json!({}), Some(222222)).unwrap();
         let gate = std::sync::Barrier::new(4);
         let assign_same = || {
-            let mut conn = db(dir.path()).unwrap();
             gate.wait();
+            let mut conn = db(dir.path()).unwrap();
             assign(&mut conn, 111111, "example.org/path").unwrap()
         };
         let values = std::thread::scope(|scope| {

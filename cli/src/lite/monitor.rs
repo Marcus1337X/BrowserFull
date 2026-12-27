@@ -880,7 +880,8 @@ pub fn gui() -> Result<()> {
             };
             if let Some(preview) = s["mappingPreview"].as_str() {
                 w.set_saving(false);
-                if w.get_dialog() == 1 && w.get_target().as_str() == s["id"].to_string() {
+                let target = w.get_target().parse::<i64>().ok();
+                if w.get_dialog() == 1 && target == s["id"].as_i64() {
                     w.set_mapping_preview(preview.into());
                     w.set_notice("端口已保存，取消编辑不会撤销分配。".into());
                 }
