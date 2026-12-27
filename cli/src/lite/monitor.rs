@@ -236,6 +236,7 @@ fn editor(ui: &Monitor, dialog: i32, index: i32) -> Result<[u8; 32]> {
     ui.set_seed(string(&cfg["seed"]).into());
     if dialog == 1 {
         let (target, preview) = mapping::entry(&c, id)?;
+        ui.set_mapping_enabled(mapping::enabled(&c, id)?);
         ui.set_mapping_target(target.into());
         ui.set_mapping_preview(preview.into());
     }
@@ -301,7 +302,11 @@ fn request(ui: &Monitor) -> Result<Value> {
         4 => "delete",
         _ => return Err("操作无效".into()),
     };
-    Ok(json!({"id":id,"action":action,"config":cfg}))
+    let mut req=json!({"id":id,"action":action,"config":cfg});
+    if ui.get_dialog()==1 {
+        req["mappingEnabled"]=json!(ui.get_mapping_enabled());
+    }
+    Ok(req)
 }
 fn store(mut a: Value, expected: [u8; 32]) -> Result<()> {
     let id = a["id"].as_i64().ok_or("编号无效")?;
@@ -348,6 +353,9 @@ fn store(mut a: Value, expected: [u8; 32]) -> Result<()> {
         }
     }
     manage(&tx, &root(), &a, verified.as_ref())?;
+    if let Some(on)=a["mappingEnabled"].as_bool(){
+        mapping::set_enabled(&tx,id,on)?;
+    }
     if a["action"] != "delete" {
         log_gui(&tx, id, &a)?;
     }

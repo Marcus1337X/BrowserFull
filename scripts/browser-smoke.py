@@ -92,13 +92,22 @@ def check_socks(exit_port):
         proxy.exit_port = exit_port
         threading.Thread(target=proxy.serve_forever, daemon=True).start()
         endpoint = f"socks5://fixture:p%40ss@127.0.0.1:{proxy.server_address[1]}"
+        db = exe.parent / "data" / "browser.db"
+        with sqlite3.connect(db) as conn:
+            ident, = conn.execute("SELECT id FROM env WHERE selected=1").fetchone()
+            conn.execute("INSERT INTO virtual_origins VALUES(?,?,?)", (ident, "http://relay-proof.test", 52111))
+            conn.execute("INSERT INTO virtual_enabled VALUES(?)", (ident,))
+        alias = "http://127.0.0.1:52111/"
         calls = [
             ("browserlite", dict(action="proxy_test", config={"proxy": endpoint.replace("p%40ss", "wrong")})),
             ("browserlite", dict(action="edit", config={"proxy": endpoint})),
-            ("agent_browser_open", dict(url="http://relay-proof.test/")),
+            ("agent_browser_open", dict(url=alias)),
             ("agent_browser_get_text", dict(selector="body")),
             ("agent_browser_close", {}),
             ("browserlite", dict(action="edit", config={"proxy": None})),
+            ("agent_browser_open", dict(url=alias, allowedDomains=["127.0.0.1"])),
+            ("agent_browser_open", dict(url="http://127.0.0.1:52112/")),
+            ("agent_browser_open", dict(url=alias.replace("http:", "ws:"))),
         ]
         lines = [json.dumps(dict(jsonrpc="2.0", id=i, method="tools/call",
                                  params=dict(name=n, arguments=a))) for i, (n, a) in enumerate(calls)]
@@ -110,8 +119,20 @@ def check_socks(exit_port):
             assert len(responses) == len(calls)
             for i, reply in enumerate(responses):
                 assert reply["id"] == i and "result" in reply, reply
-                assert bool(reply["result"].get("isError")) == (i == 0), reply
+                assert bool(reply["result"].get("isError")) == (i in (0, 6, 7, 8)), reply
             assert "RelayPassed" in str(responses[3]), responses[3]
+            assert alias in str(responses[2]) and "relay-proof.test" not in str(responses[2]), responses[2]
+            assert "映射目标未获允许" in str(responses[6])
+            assert "虚拟入口不存在" in str(responses[7])
+            assert "协议不匹配" in str(responses[8])
+            with sqlite3.connect(db) as conn:
+                args, result = conn.execute(
+                    "SELECT args,result FROM log WHERE id=? AND tool='agent_browser_open' ORDER BY seq DESC LIMIT 1",
+                    (ident,),
+                ).fetchone()
+                assert alias in args and alias in result and "relay-proof.test" not in result
+                conn.execute("DELETE FROM virtual_enabled WHERE env=?", (ident,))
+            print("Virtual URL navigation, output, log, domain allowlist and invalid alias checks passed")
             def edited_profile(i):
                 result = json.loads(responses[i]["result"]["content"][0]["text"])
                 return next(e for e in result["state"]["environments"] if e["id"] == result["id"])

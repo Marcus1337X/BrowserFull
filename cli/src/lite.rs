@@ -314,6 +314,7 @@ fn manage(
             for table in [
                 "virtual_origins",
                 "virtual_entry",
+                "virtual_enabled",
                 "exit_info",
                 "flows",
                 "tasks",

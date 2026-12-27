@@ -181,6 +181,7 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
         .map(regex_lite::Regex::new)
         .transpose()?;
     let export = action == "events_export";
+    let mapped=mapping::enabled(c,id)?;
     let limit = c.query_row("SELECT value FROM settings WHERE key='pageSize'", [], |r| {
         r.get::<_, usize>(0)
     })?;
@@ -209,7 +210,10 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
     let mut errors = 0;
     for item in iter {
         let text = item?;
-        let v: Value = serde_json::from_str(&text)?;
+        let mut v: Value = serde_json::from_str(&text)?;
+        if mapped {
+            mapping::outbound(c,id,&mut v)?;
+        }
         let url = v["url"].as_str().unwrap_or_default();
         let at = v["at"].as_str().unwrap_or_default();
         if [
@@ -240,7 +244,11 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
             if count > 0 {
                 f.write_all(b",")?
             }
-            f.write_all(text.as_bytes())?;
+            if mapped {
+                serde_json::to_writer(f,&v)?;
+            } else {
+                f.write_all(text.as_bytes())?;
+            }
         } else {
             entries.push(v);
         }

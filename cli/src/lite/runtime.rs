@@ -234,8 +234,15 @@ fn invoke_inner(
         }
     }
     let id;
+    let mut logged_args=None;
     let result = if name == "browserlite" {
-        let data = manage(&tx, &root(), a, verified.as_ref())?;
+        let mut data = manage(&tx, &root(), a, verified.as_ref())?;
+        if matches!(a["action"].as_str(),Some("bodies"|"log"|"flows")) {
+            let (env,_)=select(&tx,a)?.ok_or("环境不存在")?;
+            if mapping::enabled(&tx,env)? {
+                mapping::outbound(&tx,env,&mut data)?;
+            }
+        }
         id = data["id"].as_i64();
         tx.commit()?;
         response(data, false)
@@ -248,6 +255,12 @@ fn invoke_inner(
         };
         let (n, cfg) = select(&tx, &target)?.ok_or("环境不存在")?;
         id = Some(n);
+        let mapped=mapping::enabled(&tx,n)?;
+        let mut p=params.clone();
+        if mapped {
+            mapping::inbound(&tx,n,&mut p["arguments"])?;
+            crate::mcp::check_lite_call(name,&p["arguments"])?;
+        }
         if a.get("extraArgs").is_some() {
             return Err("configure launch options in the environment".into());
         }
@@ -289,12 +302,11 @@ fn invoke_inner(
             OPTIONS.with(|v| v.borrow_mut().clear());
             return Err(err.into());
         }
-        let mut p = params.clone();
         if let Some(obj) = p["arguments"].as_object_mut() {
             obj.remove("session");
         }
-        let value = if name == "browserlite_debug" {
-            match debug::invoke(n, a) {
+        let mut value = if name == "browserlite_debug" {
+            match debug::invoke(n, &p["arguments"]) {
                 Ok(v) => response(v, false),
                 Err(e) => response(json!(e.to_string()), true),
             }
@@ -327,15 +339,24 @@ fn invoke_inner(
                     params![fields.to_string(),n])?;
             }
         }
-        if !name.starts_with("agent_browser_clipboard_") {
-            events::tool(c, n, name, a, &value)?;
-        }
         if (name == "agent_browser_close" && value["isError"] != true)
             || (value["isError"] == true
                 && !crate::connection::daemon_ready(&n.to_string())
                 && !daemon_alive(n))
         {
             release(c, n)?;
+        }
+        if mapped {
+            let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let mut args=a.clone();
+            mapping::outbound(&tx,n,&mut args)?;
+            mapping::outbound(&tx,n,&mut value)?;
+            value["_meta"]["browserlite/virtualOrigins"]=json!(true);
+            tx.commit()?;
+            logged_args=Some(args);
+        }
+        if !name.starts_with("agent_browser_clipboard_") {
+            events::tool(c, n, name, logged_args.as_ref().unwrap_or(a), &value)?;
         }
         value
     };
@@ -356,7 +377,7 @@ fn invoke_inner(
                     args["config"]["proxy"] = json!("[已隐藏]");
                     args.to_string()
                 } else {
-                    a.to_string()
+                    logged_args.as_ref().unwrap_or(a).to_string()
                 },
                 if name == "browserlite" {
                     response(json!({"id":id,"action":a["action"]}), false).to_string()

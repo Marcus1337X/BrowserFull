@@ -1,4 +1,4 @@
-import { ScrollView, ComboBox, ListView } from "std-widgets.slint";
+import { ScrollView, ComboBox, ListView, CheckBox } from "std-widgets.slint";
 export struct Region { code: string, label: string, flag: image }
 export struct Fact { caption: string, content: string, long: bool }
 export struct Group { kind: int, rows: [Fact] }
@@ -185,6 +185,7 @@ export component Monitor inherits Window {
     in-out property <string> name;
     in-out property <string> seed;
     in-out property <string> mapping-target;
+    in-out property <bool> mapping-enabled;
     in-out property <string> mapping-preview;
     callback assign-port();
     in-out property <int> protocol;
@@ -573,10 +574,10 @@ export component Monitor inherits Window {
                         Field { caption: "环境编号"; locked: true; value <=> root.target; }
                         Field { caption: "指纹种子"; hint: "默认"; value <=> root.seed; refresh: true; regenerate => {root.new-seed();} }
                         Field { caption: "目标域名"; hint: "域名或完整 URL，默认 HTTPS"; value <=> root.mapping-target; locked: root.saving; typed(s) => {root.mapping-preview = "";} }
-                        Field { caption: "入口预览"; locked: true; value <=> root.mapping-preview; }
+                        Field { caption: "虚拟入口"; locked: true; value <=> root.mapping-preview; }
                         HorizontalLayout {
                             height: 40px; spacing: 8px;
-                            Label { text: "分配后立即保存，仅预览，未接入 MCP"; font-size: 13px; color: #525865; horizontal-stretch: 1; }
+                            CheckBox { text: "启用 URL 映射（保存后生效）"; checked <=> root.mapping-enabled; enabled: !root.saving; horizontal-stretch: 1; }
                             Button { caption: "分配端口"; disabled: root.saving || root.mapping-target == ""; fire => {root.assign-port();} }
                         }
                     }
