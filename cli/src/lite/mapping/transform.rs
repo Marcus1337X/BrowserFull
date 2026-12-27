@@ -1,270 +1,545 @@
 //! Transform copies at the tool boundary. Network traffic and browser state stay native.
 use super::*;
-use base64::{engine::general_purpose::STANDARD,Engine};
+use base64::{engine::general_purpose::STANDARD, Engine};
 use regex_lite::Regex;
 use std::sync::LazyLock;
 
-type Check<'a> = dyn Fn(&str)->Result<()> + 'a;
+type Check<'a> = dyn Fn(&str) -> Result<()> + 'a;
 struct Mapper<'a> {
-    c:&'a Connection,
-    id:i64,
-    check:Option<&'a Check<'a>>,
+    c: &'a Connection,
+    id: i64,
+    check: Option<&'a Check<'a>>,
 }
 
-pub(in crate::lite) fn outbound(c:&Connection,id:i64,v:&mut Value)->Result<()> {
-    Mapper{c,id,check:None}.visit(v,"","https",0)
+pub(in crate::lite) fn outbound(c: &Connection, id: i64, v: &mut Value) -> Result<()> {
+    Mapper { c, id, check: None }.visit(v, "", "https", 0)
 }
 
-pub(super) fn inbound(c:&Connection,id:i64,v:&mut Value,check:impl Fn(&str)->Result<()>) -> Result<()> {
-    Mapper{c,id,check:Some(&check)}.visit(v,"","https",0)
+pub(super) fn inbound(
+    c: &Connection,
+    id: i64,
+    v: &mut Value,
+    check: impl Fn(&str) -> Result<()>,
+) -> Result<()> {
+    Mapper {
+        c,
+        id,
+        check: Some(&check),
+    }
+    .visit(v, "", "https", 0)
 }
 
-fn is_alias(s:&str)->bool{
-    let Some(label)=s.strip_suffix(".invalid").and_then(|s| s.rsplit('.').next()) else{return false};
-    label.len()==17 && label.starts_with('v') && label[1..].bytes().all(|b|b.is_ascii_hexdigit())
+fn is_alias(s: &str) -> bool {
+    let Some(label) = s
+        .strip_suffix(".invalid")
+        .and_then(|s| s.rsplit('.').next())
+    else {
+        return false;
+    };
+    label.len() == 17 && label.starts_with('v') && label[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn is_domain(s:&str)->bool{
-    let Some((_,suffix))=s.rsplit_once('.') else {return false};
-    suffix.len()>=2 && (psl::suffix(s.as_bytes()).is_some_and(|v|v.is_known())
-        || matches!(suffix,"example"|"test"|"internal"|"local"|"localhost"|"lan"|"corp"|"invalid")
-        || suffix.starts_with("xn--"))
+fn is_domain(s: &str) -> bool {
+    let Some((_, suffix)) = s.rsplit_once('.') else {
+        return false;
+    };
+    suffix.len() >= 2
+        && (psl::suffix(s.as_bytes()).is_some_and(|v| v.is_known())
+            || matches!(
+                suffix,
+                "example"
+                    | "test"
+                    | "internal"
+                    | "local"
+                    | "localhost"
+                    | "lan"
+                    | "corp"
+                    | "invalid"
+            )
+            || suffix.starts_with("xn--"))
 }
 
 impl Mapper<'_> {
     // The registrable parent gets its own alias. Children share the parent
     // suffix without exposing real labels. A leading cookie dot is significant.
-    fn domain(&self,raw:&str)->Result<String>{
-        let dot=if raw.starts_with('.'){"."}else{""};
-        let bare=raw.trim_start_matches('.');
-        let Ok(url::Host::Domain(name))=url::Host::parse(bare) else{return Ok(raw.into())};
-        if name.is_empty() {return Ok(raw.into())}
-        if let Some(check)=self.check {
-            if !is_alias(&name) {return Ok(raw.into())}
-            let real:String=self.c.query_row("SELECT domain FROM virtual_domains WHERE env=? AND alias=?",params![self.id,name],|r|r.get(0)).optional()?.ok_or("虚拟域名不存在或不属于当前环境")?;
-            if !matches!(url::Host::parse(&real),Ok(url::Host::Domain(ref d)) if d==&real) || is_alias(&real) {
-                return Err("域名映射数据无效".into())
+    fn domain(&self, raw: &str) -> Result<String> {
+        let dot = if raw.starts_with('.') { "." } else { "" };
+        let bare = raw.trim_start_matches('.');
+        let Ok(url::Host::Domain(name)) = url::Host::parse(bare) else {
+            return Ok(raw.into());
+        };
+        if name.is_empty() {
+            return Ok(raw.into());
+        }
+        if let Some(check) = self.check {
+            if !is_alias(&name) {
+                return Ok(raw.into());
+            }
+            let real: String = self
+                .c
+                .query_row(
+                    "SELECT domain FROM virtual_domains WHERE env=? AND alias=?",
+                    params![self.id, name],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .ok_or("虚拟域名不存在或不属于当前环境")?;
+            if !matches!(url::Host::parse(&real),Ok(url::Host::Domain(ref d)) if d==&real)
+                || is_alias(&real)
+            {
+                return Err("域名映射数据无效".into());
             }
             check(&format!("https://{real}"))?;
-            return Ok(format!("{dot}{real}"))
+            return Ok(format!("{dot}{real}"));
         }
-        if is_alias(&name) {return Ok(raw.into())}
-        if let Some(alias)=self.c.query_row("SELECT alias FROM virtual_domains WHERE env=? AND domain=?",params![self.id,name],|r|r.get::<_,String>(0)).optional()? {
-            if !is_alias(&alias){return Err("域名映射数据无效".into())}
-            return Ok(format!("{dot}{alias}"))
+        if is_alias(&name) {
+            return Ok(raw.into());
         }
-        let parent=match (psl::domain_str(&name),name.split_once('.')) {
-            (Some(root),Some((_,parent))) if root!=name => self.domain(parent)?,
-            _=>"invalid".into()
+        if let Some(alias) = self
+            .c
+            .query_row(
+                "SELECT alias FROM virtual_domains WHERE env=? AND domain=?",
+                params![self.id, name],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+        {
+            if !is_alias(&alias) {
+                return Err("域名映射数据无效".into());
+            }
+            return Ok(format!("{dot}{alias}"));
+        }
+        let parent = match (psl::domain_str(&name), name.split_once('.')) {
+            (Some(root), Some((_, parent))) if root != name => self.domain(parent)?,
+            _ => "invalid".into(),
         };
-        let token=uuid::Uuid::new_v4().simple().to_string();
-        let alias=format!("v{}.{parent}",&token[..16]);
-        self.c.execute("INSERT INTO virtual_domains VALUES(?,?,?)",params![self.id,name,alias])?;
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        let alias = format!("v{}.{parent}", &token[..16]);
+        self.c.execute(
+            "INSERT INTO virtual_domains VALUES(?,?,?)",
+            params![self.id, name, alias],
+        )?;
         Ok(format!("{dot}{alias}"))
     }
 
-    fn address(&self,raw:&str,scheme:&str)->Result<String>{
-        let relative=raw.starts_with("//");
-        let full=if relative {format!("{scheme}:{raw}")} else {raw.into()};
-        if let Some(check)=self.check {
-            let normalized=if relative {format!("http:{raw}")} else {full};
-            let Some(real)=restore(self.c,self.id,&normalized)? else{return Ok(raw.into())};
+    fn address(&self, raw: &str, scheme: &str) -> Result<String> {
+        let relative = raw.starts_with("//");
+        let full = if relative {
+            format!("{scheme}:{raw}")
+        } else {
+            raw.into()
+        };
+        if let Some(check) = self.check {
+            let normalized = if relative {
+                format!("http:{raw}")
+            } else {
+                full
+            };
+            let Some(real) = restore(self.c, self.id, &normalized)? else {
+                return Ok(raw.into());
+            };
             check(&real)?;
-            return Ok(if relative {real[real.find(':').unwrap()+1..].to_owned()}else{real})
+            return Ok(if relative {
+                real[real.find(':').unwrap() + 1..].to_owned()
+            } else {
+                real
+            });
         }
-        let Ok(url)=Url::parse(&full) else {return Ok(raw.into())};
-        if !matches!(url.scheme(),"https"|"http"|"wss"|"ws") || url.host_str()==Some("127.0.0.1"){return Ok(raw.into())}
-        let (origin,suffix)=parse(&full)?;
-        let port=allocate(self.c,self.id,&origin)?;
-        if relative {Ok(format!("//127.0.0.1:{port}{suffix}"))}else{Ok(preview(&origin,port,&suffix))}
+        let Ok(url) = Url::parse(&full) else {
+            return Ok(raw.into());
+        };
+        if !matches!(url.scheme(), "https" | "http" | "wss" | "ws")
+            || url.host_str() == Some("127.0.0.1")
+        {
+            return Ok(raw.into());
+        }
+        let (origin, suffix) = parse(&full)?;
+        let port = allocate(self.c, self.id, &origin)?;
+        if relative {
+            Ok(format!("//127.0.0.1:{port}{suffix}"))
+        } else {
+            Ok(preview(&origin, port, &suffix))
+        }
     }
 
-    fn host(&self,s:&str,scheme:&str)->Result<String>{
-        if let Some(check)=self.check {
-            if let Some(port)=s.strip_prefix("127.0.0.1:"){
-                let port:u16=port.parse().map_err(|_|"主机端口无效")?;
-                if (52000..=60999).contains(&port){
-                    let real=resolve_port(self.c,self.id,port)?;
+    fn host(&self, s: &str, scheme: &str) -> Result<String> {
+        if let Some(check) = self.check {
+            if let Some(port) = s.strip_prefix("127.0.0.1:") {
+                let port: u16 = port.parse().map_err(|_| "主机端口无效")?;
+                if (52000..=60999).contains(&port) {
+                    let real = resolve_port(self.c, self.id, port)?;
                     check(&real)?;
-                    return Ok(real.split_once("://").unwrap().1.into())
+                    return Ok(real.split_once("://").unwrap().1.into());
                 }
             }
-            return Ok(s.into())
+            return Ok(s.into());
         }
-        let url=self.address(&format!("{scheme}://{s}"),scheme)?;
+        let url = self.address(&format!("{scheme}://{s}"), scheme)?;
         Ok(url.split_once("://").unwrap().1.to_owned())
     }
 
-    fn text(&self,s:&str,scheme:&str)->Result<String>{
-        if !s.contains('.') && !s.contains("//") && !s.contains(r"\/\/"){return Ok(s.into())}
+    fn text(&self, s: &str, scheme: &str) -> Result<String> {
+        if !s.contains('.') && !s.contains("//") && !s.contains(r"\/\/") {
+            return Ok(s.into());
+        }
         // Consume each URL as a unit so filenames, encoded query strings and
         // fragments are never interpreted as additional host names.
-        static TOKEN:LazyLock<Regex>=LazyLock::new(||Regex::new(r#"(?i)(?:\b(?:https?|wss?):)?(?://|\\/\\/)(?:\[[0-9a-f:.]+\]|[a-z0-9_%\x80-\x{10ffff}-][a-z0-9_.%\x80-\x{10ffff}-]*)(?::[0-9]+)?(?:[/?#\\][^\s"'<>]*)?|[a-z0-9_\x80-\x{10ffff}-]+(?:\.[a-z0-9_\x80-\x{10ffff}-]+)+"#).unwrap());
-        let mut result=String::with_capacity(s.len());
-        let mut end=0;
-        for m in TOKEN.find_iter(s){
-            let token=m.as_str();
-            let mapped=if token.contains('/') {
-                if m.start()>0 && token.starts_with("//") && s[..m.start()].ends_with([':', '/']){continue}
-                if s[m.end()..].starts_with('@') || (s[m.end()..].starts_with(':') && s[m.end()..].split(['/', ' ', '\n']).next().is_some_and(|v|v.contains('@'))){return Err("不支持含登录信息的地址".into())}
-                if token.contains(r"\/"){
-                    self.address(&token.replace(r"\/","/"),scheme)?.replace('/',r"\/")
-                }else{self.address(token,scheme)?}
+        static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r#"(?i)(?:\b(?:https?|wss?):)?(?://|\\/\\/)(?:\[[0-9a-f:.]+\]|[a-z0-9_%\x80-\x{10ffff}-][a-z0-9_.%\x80-\x{10ffff}-]*)(?::[0-9]+)?(?:[/?#\\][^\s"'<>]*)?|[a-z0-9_\x80-\x{10ffff}-]+(?:\.[a-z0-9_\x80-\x{10ffff}-]+)+"#).unwrap()
+        });
+        let mut result = String::with_capacity(s.len());
+        let mut end = 0;
+        for m in TOKEN.find_iter(s) {
+            let token = m.as_str();
+            let mapped = if token.contains('/') {
+                if m.start() > 0 && token.starts_with("//") && s[..m.start()].ends_with([':', '/'])
+                {
+                    continue;
+                }
+                if s[m.end()..].starts_with('@')
+                    || (s[m.end()..].starts_with(':')
+                        && s[m.end()..]
+                            .split(['/', ' ', '\n'])
+                            .next()
+                            .is_some_and(|v| v.contains('@')))
+                {
+                    return Err("不支持含登录信息的地址".into());
+                }
+                if token.contains(r"\/") {
+                    self.address(&token.replace(r"\/", "/"), scheme)?
+                        .replace('/', r"\/")
+                } else {
+                    self.address(token, scheme)?
+                }
             } else {
-                let lower=token.to_ascii_lowercase();
-                if self.check.is_some() && !is_alias(&lower){continue}
-                if self.check.is_none() && !is_domain(&lower) && !self.known(&lower)? {continue}
+                let lower = token.to_ascii_lowercase();
+                if self.check.is_some() && !is_alias(&lower) {
+                    continue;
+                }
+                if self.check.is_none() && !is_domain(&lower) && !self.known(&lower)? {
+                    continue;
+                }
                 self.domain(token)?
             };
             result.push_str(&s[end..m.start()]);
             result.push_str(&mapped);
-            end=m.end();
+            end = m.end();
         }
         result.push_str(&s[end..]);
         Ok(result)
     }
 
-    fn known(&self,name:&str)->Result<bool>{
-        if name.parse::<std::net::IpAddr>().is_ok() || name.bytes().all(|b|b.is_ascii_digit() || b==b'.'){return Ok(false)}
-        Ok(self.c.query_row("SELECT EXISTS(SELECT 1 FROM virtual_domains WHERE env=? AND domain=?)",params![self.id,name],|r|r.get(0))?)
+    fn known(&self, name: &str) -> Result<bool> {
+        if name.parse::<std::net::IpAddr>().is_ok()
+            || name.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        {
+            return Ok(false);
+        }
+        Ok(self.c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM virtual_domains WHERE env=? AND domain=?)",
+            params![self.id, name],
+            |r| r.get(0),
+        )?)
     }
 
-    fn form(&self,s:&str,scheme:&str,depth:usize)->Result<String>{
-        let mut out=String::with_capacity(s.len());
-        for (i,part) in s.split('&').enumerate(){
-            if i>0 {out.push('&')}
-            let Some((key,value))=part.split_once('=') else{out.push_str(part);continue};
+    fn form(&self, s: &str, scheme: &str, depth: usize) -> Result<String> {
+        let mut out = String::with_capacity(s.len());
+        for (i, part) in s.split('&').enumerate() {
+            if i > 0 {
+                out.push('&')
+            }
+            let Some((key, value)) = part.split_once('=') else {
+                out.push_str(part);
+                continue;
+            };
             out.push_str(key);
             out.push('=');
-            let decoded=value.replace('+'," ");
-            let decoded=urlencoding::decode(&decoded)?;
-            let changed=self.string(key,&decoded,scheme,depth+1)?;
-            if changed==decoded {out.push_str(value)}
-            else if value.contains('%') || value.contains('+') {
-                let mut encoded=urlencoding::encode(&changed).into_owned();
-                if value.contains('+'){encoded=encoded.replace("%20","+")}
+            let decoded = value.replace('+', " ");
+            let decoded = urlencoding::decode(&decoded)?;
+            let changed = self.string(key, &decoded, scheme, depth + 1)?;
+            if changed == decoded {
+                out.push_str(value)
+            } else if value.contains('%') || value.contains('+') {
+                let mut encoded = urlencoding::encode(&changed).into_owned();
+                if value.contains('+') {
+                    encoded = encoded.replace("%20", "+")
+                }
                 out.push_str(&encoded);
-            } else {out.push_str(&changed)}
+            } else {
+                out.push_str(&changed)
+            }
         }
         Ok(out)
     }
 
     // Only replace JSON string literals that actually change. This keeps keys,
     // ordering, whitespace, numeric spelling and unrelated escapes intact.
-    fn json(&self,s:&str,scheme:&str,depth:usize)->Result<String>{
-        static STRING:LazyLock<Regex>=LazyLock::new(||Regex::new(r#""(?:[^"\\]|\\.)*""#).unwrap());
-        let mut out=String::with_capacity(s.len());
-        let mut end=0;
-        let mut key=String::new();
-        for m in STRING.find_iter(s){
-            let token=m.as_str();
-            let decoded:String=serde_json::from_str(token)?;
+    fn json(&self, s: &str, scheme: &str, depth: usize) -> Result<String> {
+        static STRING: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r#""(?:[^"\\]|\\.)*""#).unwrap());
+        let mut out = String::with_capacity(s.len());
+        let mut end = 0;
+        let mut key = String::new();
+        for m in STRING.find_iter(s) {
+            let token = m.as_str();
+            let decoded: String = serde_json::from_str(token)?;
             if s[m.end()..].trim_start().starts_with(':') {
-                key=decoded.to_ascii_lowercase();
-                continue
+                key = decoded.to_ascii_lowercase();
+                continue;
             }
-            let changed=self.string(&key,&decoded,scheme,depth+1)?;
+            let changed = self.string(&key, &decoded, scheme, depth + 1)?;
             key.clear();
-            if changed==decoded {continue}
+            if changed == decoded {
+                continue;
+            }
             out.push_str(&s[end..m.start()]);
-            let mut encoded=serde_json::to_string(&changed)?;
-            if token.contains(r"\/"){encoded=encoded.replace('/',r"\/")}
+            let mut encoded = serde_json::to_string(&changed)?;
+            if token.contains(r"\/") {
+                encoded = encoded.replace('/', r"\/")
+            }
             out.push_str(&encoded);
-            end=m.end();
+            end = m.end();
         }
         out.push_str(&s[end..]);
         Ok(out)
     }
 
-    fn string(&self,key:&str,s:&str,scheme:&str,depth:usize)->Result<String>{
-        if depth>48 {return Err("地址映射嵌套过深".into())}
-        if s.is_empty() || s=="null"{return Ok(s.into())}
-        let trimmed=s.trim();
-        if matches!(key,"domain"|"cookiedomain"|"hostname") {return self.domain(s)}
-        if key=="location" && s.starts_with('/') && !s.starts_with("//"){return Ok(s.into())}
-        if matches!(key,"host"|":authority") && !s.contains([' ','/']) {return self.host(s,scheme)}
-        if matches!(key,"location"|"redirecturl") && !s.contains("://") && !s.starts_with("//"){return Ok(s.into())}
-        if matches!(key,"url"|"documenturl"|"requesturl"|"responseurl"|"origin"|"alloworigin"|"referer"|"referrer"|"location"|"redirecturl"|"toplevelsite"|"securityorigin"|"urls"|"access-control-allow-origin") && (s.starts_with("//") || s.contains("://")) {
-            return self.address(s,scheme)
+    fn string(&self, key: &str, s: &str, scheme: &str, depth: usize) -> Result<String> {
+        if depth > 48 {
+            return Err("地址映射嵌套过深".into());
         }
-        if trimmed.starts_with(['{','[','"']) && serde_json::from_str::<Value>(trimmed).is_ok(){
-            return self.json(s,scheme,depth)
+        if s.is_empty() || s == "null" {
+            return Ok(s.into());
         }
-        if key=="set-cookie" {
-            let mut parts=Vec::new();
-            for part in s.split(';'){
-                if let Some((k,v))=part.split_once('='){
-                    if k.trim().eq_ignore_ascii_case("domain"){
-                        parts.push(format!("{k}={}",self.domain(v.trim())?));
-                        continue
+        let trimmed = s.trim();
+        if matches!(key, "domain" | "cookiedomain" | "hostname") {
+            return self.domain(s);
+        }
+        if key == "location" && s.starts_with('/') && !s.starts_with("//") {
+            return Ok(s.into());
+        }
+        if matches!(key, "host" | ":authority") && !s.contains([' ', '/']) {
+            return self.host(s, scheme);
+        }
+        if matches!(key, "location" | "redirecturl") && !s.contains("://") && !s.starts_with("//") {
+            return Ok(s.into());
+        }
+        if matches!(
+            key,
+            "url"
+                | "documenturl"
+                | "requesturl"
+                | "responseurl"
+                | "origin"
+                | "alloworigin"
+                | "referer"
+                | "referrer"
+                | "location"
+                | "redirecturl"
+                | "toplevelsite"
+                | "securityorigin"
+                | "urls"
+                | "access-control-allow-origin"
+        ) && (s.starts_with("//") || s.contains("://"))
+        {
+            return self.address(s, scheme);
+        }
+        if trimmed.starts_with(['{', '[', '"']) && serde_json::from_str::<Value>(trimmed).is_ok() {
+            return self.json(s, scheme, depth);
+        }
+        if key == "set-cookie" {
+            let mut parts = Vec::new();
+            for part in s.split(';') {
+                if let Some((k, v)) = part.split_once('=') {
+                    if k.trim().eq_ignore_ascii_case("domain") {
+                        parts.push(format!("{k}={}", self.domain(v.trim())?));
+                        continue;
                     }
                 }
-                parts.push(self.text(part,scheme)?);
+                parts.push(self.text(part, scheme)?);
             }
-            return Ok(parts.join(";"))
+            return Ok(parts.join(";"));
         }
-        if looks_form(s) && (s.contains('%') || s.contains('&') || matches!(key,"body"|"postdata"|"requestbody"|"responsebody")) {return self.form(s,scheme,depth)}
-        self.text(s,scheme)
+        if looks_form(s)
+            && (s.contains('%')
+                || s.contains('&')
+                || matches!(key, "body" | "postdata" | "requestbody" | "responsebody"))
+        {
+            return self.form(s, scheme, depth);
+        }
+        self.text(s, scheme)
     }
 
-    fn visit(&self,v:&mut Value,key:&str,scheme:&str,depth:usize)->Result<()>{
-        match v{
-            Value::String(s)=>*s=self.string(key,s,scheme,depth)?,
-            Value::Array(a)=>{
-                for child in a {self.visit(child,key,scheme,depth)?}
-            }
-            Value::Object(map)=>{
-                if depth>128 {return Err("地址映射结构过深".into())}
-                let source=map.get("url").or_else(||map.get("request").and_then(|v|v.get("url"))).and_then(Value::as_str);
-                let context=source.and_then(|s|s.split_once("://")).map_or(scheme,|p|p.0).to_owned();
-                let header=if matches!(key,"headers"|"requestheaders"|"responseheaders"){
-                    map.get("name").and_then(Value::as_str).map(str::to_ascii_lowercase)
-                }else{None};
-                let cookie=map.contains_key("domain") && map.contains_key("name") || key=="cookies";
-                let binary=map.get("type").is_some_and(|v|v=="image" || v=="audio");
-                let mime=map.get("mimeType").and_then(Value::as_str).map(str::to_owned);
-                let encoded=map.get("encoding").is_some_and(|v|v=="base64") || map.get("base64Encoded")==Some(&Value::Bool(true));
-                for (field,child) in map.iter_mut(){
-                    let lower=field.to_ascii_lowercase();
-                    let field=if lower=="value"{header.as_deref().unwrap_or("value")}else{&lower};
-                    if matches!(field,"base64"|"sha256"|"path"|"file"|"filename"|"mimetype"|"event"|"method"|"requestid"|"session"|"tool"|"authorization"|"proxy-authorization"|"cookie"|"content-type"|"type"|"version")
-                        || (field=="name" && (cookie || header.is_some()))
-                        || (field=="data" && binary) || (cookie && field=="value"){continue}
-                    if self.check.is_some() && matches!(field,"alloweddomains"|"expression"|"script"|"selector"|"functiondeclaration"|"extraargs"|"namespace"|"password"|"proxy"){continue}
-                    if (matches!(field,"text"|"body") && mime.is_some() || matches!(field,"body"|"responsebody"|"postdata"|"requestbody") && self.check.is_none()) && child.is_string() {
-                        let text=child.as_str().unwrap();
-                        let bytes=if encoded{STANDARD.decode(text)?}else{text.as_bytes().to_vec()};
-                        if let Some(data)=self.payload(mime.as_deref().unwrap_or_default(),&bytes,&context)?{
-                            *child=Value::String(if encoded{STANDARD.encode(data)}else{String::from_utf8(data)?});
-                        }
-                        continue
-                    }
-                    self.visit(child,field,&context,depth+1)?;
+    fn visit(&self, v: &mut Value, key: &str, scheme: &str, depth: usize) -> Result<()> {
+        match v {
+            Value::String(s) => *s = self.string(key, s, scheme, depth)?,
+            Value::Array(a) => {
+                for child in a {
+                    self.visit(child, key, scheme, depth)?
                 }
             }
-            _=>{}
+            Value::Object(map) => {
+                if depth > 128 {
+                    return Err("地址映射结构过深".into());
+                }
+                let source = map
+                    .get("url")
+                    .or_else(|| map.get("request").and_then(|v| v.get("url")))
+                    .and_then(Value::as_str);
+                let context = source
+                    .and_then(|s| s.split_once("://"))
+                    .map_or(scheme, |p| p.0)
+                    .to_owned();
+                let header = if matches!(key, "headers" | "requestheaders" | "responseheaders") {
+                    map.get("name")
+                        .and_then(Value::as_str)
+                        .map(str::to_ascii_lowercase)
+                } else {
+                    None
+                };
+                let cookie =
+                    map.contains_key("domain") && map.contains_key("name") || key == "cookies";
+                let binary = map
+                    .get("type")
+                    .is_some_and(|v| v == "image" || v == "audio");
+                let mime = map
+                    .get("mimeType")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                let encoded = map.get("encoding").is_some_and(|v| v == "base64")
+                    || map.get("base64Encoded") == Some(&Value::Bool(true));
+                for (field, child) in map.iter_mut() {
+                    let lower = field.to_ascii_lowercase();
+                    let field = if lower == "value" {
+                        header.as_deref().unwrap_or("value")
+                    } else {
+                        &lower
+                    };
+                    if matches!(
+                        field,
+                        "base64"
+                            | "sha256"
+                            | "path"
+                            | "file"
+                            | "filename"
+                            | "mimetype"
+                            | "event"
+                            | "method"
+                            | "requestid"
+                            | "session"
+                            | "tool"
+                            | "authorization"
+                            | "proxy-authorization"
+                            | "cookie"
+                            | "content-type"
+                            | "type"
+                            | "version"
+                    ) || (field == "name" && (cookie || header.is_some()))
+                        || (field == "data" && binary)
+                        || (cookie && field == "value")
+                    {
+                        continue;
+                    }
+                    if self.check.is_some()
+                        && matches!(
+                            field,
+                            "alloweddomains"
+                                | "expression"
+                                | "script"
+                                | "selector"
+                                | "functiondeclaration"
+                                | "extraargs"
+                                | "namespace"
+                                | "password"
+                                | "proxy"
+                        )
+                    {
+                        continue;
+                    }
+                    if (matches!(field, "text" | "body") && mime.is_some()
+                        || matches!(field, "body" | "responsebody" | "postdata" | "requestbody")
+                            && self.check.is_none())
+                        && child.is_string()
+                    {
+                        let text = child.as_str().unwrap();
+                        let bytes = if encoded {
+                            STANDARD.decode(text)?
+                        } else {
+                            text.as_bytes().to_vec()
+                        };
+                        if let Some(data) =
+                            self.payload(mime.as_deref().unwrap_or_default(), &bytes, &context)?
+                        {
+                            *child = Value::String(if encoded {
+                                STANDARD.encode(data)
+                            } else {
+                                String::from_utf8(data)?
+                            });
+                        }
+                        continue;
+                    }
+                    self.visit(child, field, &context, depth + 1)?;
+                }
+            }
+            _ => {}
         }
         Ok(())
     }
 
-    fn payload(&self,mime:&str,bytes:&[u8],scheme:&str)->Result<Option<Vec<u8>>>{
-        let mime=mime.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
-        let form=mime=="application/x-www-form-urlencoded";
-        if !form && !mime.is_empty() && !mime.starts_with("text/") && !mime.ends_with("json"){return Ok(None)}
-        let Ok(s)=std::str::from_utf8(bytes) else{return Ok(None)};
-        let changed=if form || looks_form(s){self.form(s,scheme,0)?}
-        else if s.trim_start().starts_with(['{','[','"']) && serde_json::from_str::<Value>(s).is_ok(){self.json(s,scheme,0)?}
-        else{return Ok(None)};
-        Ok((changed!=s).then(||changed.into_bytes()))
+    fn payload(&self, mime: &str, bytes: &[u8], scheme: &str) -> Result<Option<Vec<u8>>> {
+        let mime = mime
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        let form = mime == "application/x-www-form-urlencoded";
+        if !form && !mime.is_empty() && !mime.starts_with("text/") && !mime.ends_with("json") {
+            return Ok(None);
+        }
+        let Ok(s) = std::str::from_utf8(bytes) else {
+            return Ok(None);
+        };
+        let changed = if form || looks_form(s) {
+            self.form(s, scheme, 0)?
+        } else if s.trim_start().starts_with(['{', '[', '"'])
+            && serde_json::from_str::<Value>(s).is_ok()
+        {
+            self.json(s, scheme, 0)?
+        } else {
+            return Ok(None);
+        };
+        Ok((changed != s).then(|| changed.into_bytes()))
     }
 }
 
-fn looks_form(s:&str)->bool{
-    s.split_once('=').is_some_and(|(key,_)|!key.is_empty() && key.bytes().all(|b|b.is_ascii_alphanumeric() || b"_-+.%[]".contains(&b)))
+fn looks_form(s: &str) -> bool {
+    s.split_once('=').is_some_and(|(key, _)| {
+        !key.is_empty()
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-+.%[]".contains(&b))
+    })
 }
 
-pub(in crate::lite) fn body(c:&Connection,id:i64,meta:&Value,bytes:&[u8])->Result<Option<Vec<u8>>>{
-    let mime=meta["headers"].as_object().and_then(|h|h.iter().find(|(name,_)|name.eq_ignore_ascii_case("content-type"))).and_then(|(_,v)|v.as_str()).or_else(||meta["mimeType"].as_str()).unwrap_or_default();
-    let scheme=meta["url"].as_str().and_then(|s|s.split_once("://")).map_or("https",|v|v.0);
-    Mapper{c,id,check:None}.payload(mime,bytes,scheme)
+pub(in crate::lite) fn body(
+    c: &Connection,
+    id: i64,
+    meta: &Value,
+    bytes: &[u8],
+) -> Result<Option<Vec<u8>>> {
+    let mime = meta["headers"]
+        .as_object()
+        .and_then(|h| {
+            h.iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+        })
+        .and_then(|(_, v)| v.as_str())
+        .or_else(|| meta["mimeType"].as_str())
+        .unwrap_or_default();
+    let scheme = meta["url"]
+        .as_str()
+        .and_then(|s| s.split_once("://"))
+        .map_or("https", |v| v.0);
+    Mapper { c, id, check: None }.payload(mime, bytes, scheme)
 }

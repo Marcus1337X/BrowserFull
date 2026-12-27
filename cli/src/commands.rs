@@ -223,7 +223,7 @@ pub fn parse_curl_cookies(raw: &str) -> Result<Vec<Value>, String> {
                 .ok_or_else(|| format!("cookies[{}] missing string value", i))?;
             out.push(json!({ "name": name, "value": value }));
         }
-        crate::lite::restore_cookie_file(trimmed,&mut out)?;
+        crate::lite::restore_cookie_file(trimmed, &mut out)?;
         return Ok(out);
     }
 

@@ -84,13 +84,16 @@ mod tests {
 
     #[test]
     fn cookie_values_preserve_browser_metadata() {
-        let cookie=json!({
+        let cookie = json!({
             "name":"sid", "value":"x", "domain":"example.test", "path":"/",
             "hostOnly":true, "httpOnly":true, "secure":true, "sameSite":"None",
             "partitionKey":{"topLevelSite":"https://shop.test"},
             "partitionKeyOpaque":false
         });
-        assert_eq!(cookie_values(&json!({"cookies":[cookie.clone()]})),vec![cookie]);
+        assert_eq!(
+            cookie_values(&json!({"cookies":[cookie.clone()]})),
+            vec![cookie]
+        );
     }
 }
 

@@ -1,7 +1,7 @@
 use super::*;
 use crate::native::cdp::types::CdpEvent;
-use std::io::{BufWriter, Write};
 use sha2::Digest;
+use std::io::{BufWriter, Write};
 
 pub const SCHEMA:&str="
 CREATE TABLE IF NOT EXISTS tasks(env INTEGER PRIMARY KEY, name TEXT);
@@ -57,11 +57,12 @@ pub fn tool(c: &Connection, id: i64, name: &str, args: &Value, result: &Value) -
 }
 
 fn export_body(c: &Connection, dir: &Path, id: i64, seq: i64, formatted: bool) -> Result<Value> {
-    let (file, len, sha, complete, meta): (String, u64, Option<String>, bool, String) = c.query_row(
-        "SELECT file,bytes,sha256,complete,meta FROM bodies WHERE env=? AND seq=?",
-        params![id, seq],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-    )?;
+    let (file, len, sha, complete, meta): (String, u64, Option<String>, bool, String) = c
+        .query_row(
+            "SELECT file,bytes,sha256,complete,meta FROM bodies WHERE env=? AND seq=?",
+            params![id, seq],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )?;
     let src = dir.join("bodies").join(file);
     let meta: Value = serde_json::from_str(&meta)?;
     let path = dir.join("exports").join(format!(
@@ -103,7 +104,7 @@ fn export_body(c: &Connection, dir: &Path, id: i64, seq: i64, formatted: bool) -
             Some(hex::encode(sha2::Sha256::digest(bytes))),
         )
     } else {
-        (len,sha)
+        (len, sha)
     };
     Ok(json!({"path":path,"sourceBytes":len,"sha256":sha,"complete":complete}))
 }

@@ -308,11 +308,7 @@ mod mapping_tests {
         let root = tempfile::tempdir()?;
         let c = db(root.path())?;
         register(&c, &json!({"name":"test"}), Some(123456))?;
-        let alias = mapping::assign(
-            &mut db(root.path())?,
-            123456,
-            "https://example.test",
-        )?;
+        let alias = mapping::assign(&mut db(root.path())?, 123456, "https://example.test")?;
         mapping::set_enabled(&c, 123456, true)?;
 
         let dir = root.path().join("bodies");
@@ -343,8 +339,14 @@ mod mapping_tests {
                 123456,
                 &json!({"action":"body","seq":seq,"offset":offset,"limit":9}),
             )?;
-            assert_eq!(page["meta"]["url"], "http://127.0.0.1:".to_owned() + &alias.rsplit(':').next().unwrap() + "/api");
-            assert_eq!(page["sha256"], expected.get_or_insert_with(|| page["sha256"].clone()));
+            assert_eq!(
+                page["meta"]["url"],
+                "http://127.0.0.1:".to_owned() + &alias.rsplit(':').next().unwrap() + "/api"
+            );
+            assert_eq!(
+                page["sha256"],
+                expected.get_or_insert_with(|| page["sha256"].clone())
+            );
             bytes.extend(STANDARD.decode(page["base64"].as_str().unwrap())?);
             let Some(next) = page["next"].as_u64() else {
                 assert_eq!(page["bytes"], bytes.len());
