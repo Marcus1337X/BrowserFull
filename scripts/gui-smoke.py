@@ -310,6 +310,11 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         wait(ready, 70)
         assert not envs()
         hwnd = wintypes.HWND(windows[0])
+        if os.environ.get("PREVIEW_SAMPLE") != "prior":
+            # Check the actual window icon, independently of Explorer's EXE icon.
+            user.SendMessageW.restype = ctypes.c_ssize_t
+            assert any(user.SendMessageW(hwnd, 0x007F, size, 0) for size in (0, 1, 2)), "WM_GETICON"
+            print("BrowserLite window icon present")
         # Windows runners can start with the bottom/right edges off screen.
         sw, sh = user.GetSystemMetrics(0), user.GetSystemMetrics(1)
         assert user.SetWindowPos(hwnd, 0, 0, 0, min(sw, 1000), min(sh - 48, 760), 4)

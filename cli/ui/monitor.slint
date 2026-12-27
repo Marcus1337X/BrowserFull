@@ -151,6 +151,7 @@ component LogRow inherits Rectangle {
     Rule { y: parent.height - 1px;}
 }
 export component Monitor inherits Window {
+    icon: @image-url("art/browserlite.png");
     title: ready ? "BrowserLite  ·  就绪" : "BrowserLite  ·  环境监视器";
     preferred-width: 1040px; preferred-height: 780px;
     min-width: 820px; min-height: 560px;
