@@ -312,11 +312,21 @@ impl Mapper<'_> {
             return Ok(s.into());
         }
         let trimmed = s.trim();
+        if matches!(key,"headerstext"|"requestheaderstext"|"responseheaderstext"){
+            let mut block=String::with_capacity(s.len());
+            for line in s.split_inclusive('\n'){
+                let content=line.trim_end_matches(['\r','\n']);
+                if let Some((name,raw))=content.split_once(':').filter(|(name,_)|!name.contains(' ')){
+                    let value=raw.trim_start();
+                    block.push_str(&content[..content.len()-value.len()]);
+                    block.push_str(&self.string(&name.to_ascii_lowercase(),value,scheme,depth+1)?);
+                } else {block.push_str(&self.text(content,scheme)?)}
+                block.push_str(&line[content.len()..]);
+            }
+            return Ok(block)
+        }
         if matches!(key, "domain" | "cookiedomain" | "hostname") {
             return self.domain(s);
-        }
-        if key == "location" && s.starts_with('/') && !s.starts_with("//") {
-            return Ok(s.into());
         }
         if matches!(key, "host" | ":authority") && !s.contains([' ', '/']) {
             return self.host(s, scheme);
@@ -374,8 +384,9 @@ impl Mapper<'_> {
         match v {
             Value::String(s) => *s = self.string(key, s, scheme, depth)?,
             Value::Array(a) => {
+                if depth>128 {return Err("地址映射结构过深".into())}
                 for child in a {
-                    self.visit(child, key, scheme, depth)?
+                    self.visit(child, key, scheme, depth+1)?
                 }
             }
             Value::Object(map) => {
@@ -494,7 +505,7 @@ impl Mapper<'_> {
             .trim()
             .to_ascii_lowercase();
         let form = mime == "application/x-www-form-urlencoded";
-        if !form && !mime.is_empty() && !mime.starts_with("text/") && !mime.ends_with("json") {
+        if !structured_mime(&mime) {
             return Ok(None);
         }
         let Ok(s) = std::str::from_utf8(bytes) else {
@@ -522,13 +533,13 @@ fn looks_form(s: &str) -> bool {
     })
 }
 
-pub(in crate::lite) fn body(
-    c: &Connection,
-    id: i64,
-    meta: &Value,
-    bytes: &[u8],
-) -> Result<Option<Vec<u8>>> {
-    let mime = meta["headers"]
+pub(in crate::lite) fn structured_mime(mime:&str)->bool{
+    let mime=mime.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+    mime.is_empty() || mime.starts_with("text/") || mime=="application/json" || mime.ends_with("+json") || mime=="application/x-www-form-urlencoded"
+}
+
+pub(in crate::lite) fn mime_type(meta:&Value)->&str{
+    meta["headers"]
         .as_object()
         .and_then(|h| {
             h.iter()
@@ -536,7 +547,10 @@ pub(in crate::lite) fn body(
         })
         .and_then(|(_, v)| v.as_str())
         .or_else(|| meta["mimeType"].as_str())
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+pub(in crate::lite) fn body(c:&Connection,id:i64,meta:&Value,bytes:&[u8])->Result<Option<Vec<u8>>>{
+    let mime=mime_type(meta);
     let scheme = meta["url"]
         .as_str()
         .and_then(|s| s.split_once("://"))

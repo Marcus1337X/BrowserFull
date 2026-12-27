@@ -12,23 +12,29 @@ CREATE TABLE IF NOT EXISTS flows(env INTEGER,name TEXT,steps TEXT,PRIMARY KEY(en
 CREATE TABLE IF NOT EXISTS recording(env INTEGER PRIMARY KEY,enabled INTEGER);
 CREATE TABLE IF NOT EXISTS recording_changes(env INTEGER,at_us INTEGER,enabled INTEGER,PRIMARY KEY(env,at_us));
 ";
-pub fn record(c: &Connection, id: i64, session: &str, event: &CdpEvent) -> rusqlite::Result<()> {
-    let p = &event.params;
-    let request = p["requestId"].as_str();
-    let meta = if event.method == "Network.requestWillBeSent" {
+pub fn record(c: &Connection, id: i64, session: &str, event: &CdpEvent) -> Result<()> {
+    let mut details = if event.method == "Network.requestWillBeSent" {
         let mut m = serde_json::Map::new();
-        for (k, v) in p.as_object().into_iter().flatten() {
+        for (k, v) in event.params.as_object().into_iter().flatten() {
             let val = if k == "request" {
-                serde_json::from_str(&capture::metadata(v)).unwrap_or_default()
+                serde_json::from_str(&capture::metadata(v))?
             } else {
                 v.clone()
             };
             m.insert(k.clone(), val);
         }
-        Value::Object(m).to_string()
+        Value::Object(m)
     } else {
-        p.to_string()
+        event.params.clone()
     };
+    // The capture loop still needs the original headers and byte counts. Only
+    // persist the event copy after registering newly observed origins.
+    let tx = if mapping::enabled(c,id)? {
+        let tx=rusqlite::Transaction::new_unchecked(c,rusqlite::TransactionBehavior::Immediate)?;
+        mapping::outbound(&tx,id,&mut details)?;
+        Some(tx)
+    } else {None};
+    let p=&details;
     c.execute(
         "INSERT INTO events(env,task,session,tab,request,event,url,method,resource,status,details)
     VALUES(?1,(SELECT name FROM tasks WHERE env=?1),?2,?3,?4,?5,?6,?7,?8,?9,?10)",
@@ -36,7 +42,7 @@ pub fn record(c: &Connection, id: i64, session: &str, event: &CdpEvent) -> rusql
             id,
             session,
             event.session_id,
-            request,
+            p["requestId"].as_str(),
             event.method,
             p["url"]
                 .as_str()
@@ -45,9 +51,10 @@ pub fn record(c: &Connection, id: i64, session: &str, event: &CdpEvent) -> rusql
             p["request"]["method"].as_str(),
             p["type"].as_str(),
             p["response"]["status"].as_i64(),
-            meta
+            details.to_string()
         ],
     )?;
+    if let Some(tx)=tx{tx.commit()?}
     Ok(())
 }
 pub fn tool(c: &Connection, id: i64, name: &str, args: &Value, result: &Value) -> Result<()> {
@@ -71,16 +78,7 @@ fn export_body(c: &Connection, dir: &Path, id: i64, seq: i64, formatted: bool) -
         if formatted { "json" } else { "bin" }
     ));
     let mapped = mapping::enabled(c, id)?;
-    let transformable = capture::body_is_text(&meta);
-    if mapped && transformable && !complete {
-        return Err("无法安全转换不完整的正文".into());
-    }
-    let transformed = if mapped && transformable {
-        let source = fs::read(&src)?;
-        mapping::body(c, id, &meta, &source)?
-    } else {
-        None
-    };
+    let transformed = capture::mapped_body(c,id,&src,&meta,mapped,complete)?;
     let output = if formatted {
         let value: Value = match transformed.as_deref() {
             Some(bytes) => serde_json::from_slice(bytes)?,
