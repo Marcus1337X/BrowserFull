@@ -1060,7 +1060,11 @@ fn needs_software_webgl(info: &Value, args: &[String]) -> bool {
     matches!(
         info["gpu"]["featureStatus"]["webgl"].as_str(),
         Some("unavailable_off" | "disabled_off" | "unavailable_software" | "disabled_software")
-    ) && !args.iter().any(|arg| {
+    ) && graphics_auto(args)
+}
+
+fn graphics_auto(args: &[String]) -> bool {
+    !args.iter().any(|arg| {
         matches!(
             arg.split('=').next(),
             Some(
@@ -1114,12 +1118,46 @@ async fn start_chrome(
     Ok((chrome, Arc::new(client)))
 }
 
+fn software_graphics(mut options: LaunchOptions) -> LaunchOptions {
+    // Keep SwiftShader for WebGL, but avoid emulating GPU composition and
+    // rasterization for every ordinary page repaint on software-only hosts.
+    options.args.extend([
+        "--use-gl=angle".to_string(),
+        "--use-angle=swiftshader".to_string(),
+        "--disable-gpu-compositing".to_string(),
+        "--disable-gpu-rasterization".to_string(),
+    ]);
+    options
+}
+
 async fn launch_chrome_with_graphics(
     options: LaunchOptions,
     deadline: Instant,
 ) -> Result<(ChromeProcess, Arc<CdpClient>), String> {
-    if !options.managed_chromix() {
+    if !options.managed_chromix() || !graphics_auto(&options.args) {
         return start_chrome(options, deadline).await;
+    }
+    // Creation and first use run in separate processes. Share only a short
+    // negative hardware probe, never profile state. Cache hits do not renew it.
+    let marker = crate::lite::root().join(format!(
+        ".software-webgl-{}",
+        crate::lite::bundle::VERSION
+    ));
+    if let Ok(meta) = std::fs::symlink_metadata(&marker) {
+        if meta.is_dir()
+            && meta
+                .modified()
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age < Duration::from_secs(300))
+        {
+            if let Ok(running) = start_chrome(software_graphics(options.clone()), deadline).await {
+                return Ok(running);
+            }
+        }
+        if meta.is_dir() {
+            let _ = std::fs::remove_dir(&marker);
+        }
     }
     let (mut chrome, client) = start_chrome(options.clone(), deadline).await?;
     let status = tokio::time::timeout(
@@ -1140,12 +1178,9 @@ async fn launch_chrome_with_graphics(
     tokio::task::spawn_blocking(move || chrome.wait_or_kill(Duration::from_secs(2)))
         .await
         .map_err(|e| format!("Chrome shutdown task failed: {e}"))?;
-    let mut software = options;
-    software.args.extend([
-        "--use-gl=angle".to_string(),
-        "--use-angle=swiftshader".to_string(),
-    ]);
-    start_chrome(software, deadline).await
+    let running = start_chrome(software_graphics(options), deadline).await?;
+    let _ = std::fs::create_dir(marker);
+    Ok(running)
 }
 
 impl BrowserManager {
