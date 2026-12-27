@@ -254,6 +254,15 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         item = next(c for c in secure["cookies"] if c["name"] == "secure_only")
         assert item["secure"] and item["httpOnly"] and item["sameSite"] == "Strict", item
         assert item["domain"].endswith(parent) and not item["domain"].startswith("."), item
+        cookie_file = Path(temporary) / "cookie.json"
+        cookie_file.write_text(json.dumps([dict(item, name="from_file", value="fixture")]), encoding="utf8")
+        imported = call("agent_browser_cookies_set_curl", session=session, file=str(cookie_file))
+        assert not imported.get("isError"), imported
+        restored = json_text(call("browserlite_debug", method="Network.getCookies", session=session,
+                                  params={"urls": [secure_url]}))
+        loaded = next(c for c in restored["cookies"] if c["name"] == "from_file")
+        for key in ("domain", "secure", "httpOnly", "sameSite", "path", "session"):
+            assert loaded[key] == item[key], (key, loaded)
         result = call("agent_browser_cookies_set", session=session, name="roundtrip", value="1",
                       domain=parent, path="/", httpOnly=True)
         assert not result.get("isError"), result
@@ -306,6 +315,11 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         assert isinstance(timeline, dict) and timeline.get("entries"), timeline
         assert first_origin not in json.dumps(timeline, ensure_ascii=False), timeline
         assert second_origin not in json.dumps(timeline, ensure_ascii=False), timeline
+        event_export = json_text(call("browserlite", action="events_export", id=int(session)))
+        events = json.loads(Path(event_export["file"]).read_text(encoding="utf8"))
+        assert len(events) == event_export["count"]
+        assert any(event["url"] == alias and event["status"] == 302 for event in events)
+        assert not any(first_origin in str(e) or second_origin in str(e) for e in events)
 
         bodies = json_text(call("browserlite", action="bodies", id=int(session)))
         assert isinstance(bodies, dict), bodies
@@ -320,6 +334,8 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         assert {row.get("kind") for row in records} >= {"request", "response"}, bodies
         request_row = next(row for row in records if row["kind"] == "request")
         response_row = next(row for row in records if row["kind"] == "response")
+        matching = json_text(call("browserlite", action="bodies", id=int(session), url=response_row["url"]))
+        assert response_row in matching["entries"]
         request_body = json_text(call("browserlite", action="body", id=int(session),
                                       seq=request_row["seq"]))
         assert isinstance(request_body, dict) and request_body.get("complete"), request_body
