@@ -5,6 +5,9 @@ on:
       build:
         description: Windows x64 run ID
         required: true
+      baseline:
+        description: Optional previous Windows build ID for a form and preview CPU comparison
+        required: false
 permissions:
   actions: read
   contents: read
@@ -22,10 +25,29 @@ jobs:
           run-id: ${{ inputs.build }}
           name: BrowserLite-windows-x64
           path: dist
+      - uses: actions/download-artifact@v4
+        if: inputs.baseline != ''
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.baseline }}
+          name: BrowserLite-windows-x64
+          path: baseline
       - shell: pwsh
         env:
           PYTHONUTF8: '1'
+          BASELINE: ${{ inputs.baseline }}
         run: |
+          if ($env:BASELINE) {
+            $old='baseline/BrowserLite-windows-x64.zip'
+            if ((Get-FileHash $old).Hash -ne ((Get-Content "$old.sha256").Split(' ')[0])) {throw 'Invalid baseline'}
+            python -m pip install --disable-pip-version-check psutil
+            if ($LASTEXITCODE) {throw 'Missing CPU sampler'}
+            Expand-Archive $old -DestinationPath 'baseline/prior'
+            $env:PREVIEW_SAMPLE='prior'
+            python -u scripts/gui-smoke.py 'baseline/prior/BrowserLite.exe'
+            if ($LASTEXITCODE) {throw 'Baseline failed'}
+            $env:PREVIEW_SAMPLE='current'
+          }
           $p='dist/BrowserLite-windows-x64.zip'
           if ((Get-FileHash $p).Hash -ne ((Get-Content "$p.sha256").Split(' ')[0])) {throw 'Invalid package'}
           Expand-Archive $p -DestinationPath 'dist/桌面 测试'

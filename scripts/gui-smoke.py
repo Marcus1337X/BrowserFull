@@ -140,6 +140,78 @@ def preview_read_only(ident):
     print("Read-only preview updates after idle and ignores clicks without forwarding or zooming")
 
 
+def preview_sample(ident):
+    """Compare the same scripted input cadence on the same disposable VM."""
+    import psutil
+    from collections import Counter
+
+    def evaluate(expression):
+        r = tool("browserlite_debug", session=str(ident), method="Runtime.evaluate",
+                 params={"expression": expression, "returnByValue": True})
+        assert not r.get("isError"), r
+        return json.loads(r["content"][0]["text"])["result"]["value"]
+
+    assert evaluate("""document.body.innerHTML = Array.from({length:12},(_,i)=>
+      '<label style="display:block;padding:14px">Field '+i+' <input id="f'+i+'"></label>').join('');
+      document.body.style.background='#dfeffe';true""")
+    click(80, row)
+    time.sleep(1)
+
+    def sample(label, fill):
+        tracked = {}
+        for p in psutil.process_iter(["pid","exe","cmdline"]):
+            if p.info["exe"] and Path(p.info["exe"]).is_relative_to(exe.parent):
+                role = next((s[7:] for s in p.info["cmdline"] or [] if s.startswith("--type=")), "main")
+                if p.pid == gui.pid:
+                    role = "gui"
+                if p.pid == mcp.pid:
+                    role = "mcp"
+                tracked[p] = role
+        assert "gui" in tracked.values() and "renderer" in tracked.values(), tracked.values()
+        totals = Counter()
+        def times():
+            result = {}
+            for p in tracked:
+                try:
+                    t = p.cpu_times()
+                    result[p] = t.user + t.system
+                except psutil.NoSuchProcess:
+                    pass
+            return result
+        start = time.monotonic()
+        prev = times()
+        last = start
+        peaks = []
+        for i in range(12):
+            if fill:
+                reply = tool("agent_browser_fill", session=str(ident), selector=f"#f{i}",
+                             text=f"{label}-{i}")
+                assert not reply.get("isError"), reply
+            time.sleep(max(0, start + i + 1 - time.monotonic()))
+            now = times()
+            end = time.monotonic()
+            delta = Counter()
+            for p in now.keys() & prev.keys():
+                delta[tracked[p]] += now[p] - prev[p]
+            totals.update(delta)
+            peaks.append(round(sum(delta.values())*50/(end-last),1))
+            prev, last = now, end
+        print("CPU2", os.environ["PREVIEW_SAMPLE"], label,
+              "avg",round(sum(totals.values())*50/(last-start),2),"peak",max(peaks),
+              {k:round(v*50/(last-start),2) for k,v in totals.items()},flush=True)
+        if fill:
+            assert evaluate("document.querySelector('#f11').value")==label+"-11"
+
+    sample("no-preview", True)
+    click(first_tab + 90 + gap, 16)
+    time.sleep(3)
+    sample("preview", True)
+    evaluate("document.activeElement.blur();window.scrollTo(0,0);true")
+    time.sleep(5)
+    sample("static", False)
+    click(first_tab, 16)
+
+
 def envs():
     with sqlite3.connect(db) as conn:
         return [(i, json.loads(c)) for i, c in conn.execute("SELECT id,cfg FROM env WHERE cfg IS NOT NULL")]
@@ -382,7 +454,10 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             actual = json.loads(refreshed["content"][0]["text"])["network"]["observed"]
             assert actual["memory"] == measured["memory"] and actual["cores"] == measured["cores"]
             print("GUI session measurements on loopback passed")
-            preview_read_only(ident)
+            if os.environ.get("PREVIEW_SAMPLE") != "prior":
+                preview_read_only(ident)
+            if os.environ.get("PREVIEW_SAMPLE"):
+                preview_sample(ident)
             mcp.stdin.close()
             mcp.wait(timeout=12)
             assert gui_running()
