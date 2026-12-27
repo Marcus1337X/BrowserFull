@@ -234,6 +234,11 @@ fn editor(ui: &Monitor, dialog: i32, index: i32) -> Result<[u8; 32]> {
     let (id, cfg) = select(&c, &json!({"id":item.key.as_str()}))?.ok_or("环境不存在")?;
     ui.set_name(cfg["name"].as_str().unwrap_or("未命名").into());
     ui.set_seed(string(&cfg["seed"]).into());
+    if dialog == 1 {
+        let (target, preview) = mapping::entry(&c, id)?;
+        ui.set_mapping_target(target.into());
+        ui.set_mapping_preview(preview.into());
+    }
     if dialog == 2 {
         if let Some(p) = cfg["proxy"].as_str() {
             match proxy::Address::parse(p) {
@@ -661,9 +666,20 @@ pub fn gui() -> Result<()> {
         Create,
         Start(i64),
         Select(i64),
+        Assign(i64, String),
         Save(Value, [u8; 32]),
     }
     let (tx, rx) = mpsc::channel();
+    let assign = tx.clone();
+    let weak = ui.as_weak();
+    ui.on_assign_port(move || {
+        let w = weak.unwrap();
+        let Ok(id) = w.get_target().parse() else { return };
+        if !w.get_saving() && assign.send(Task::Assign(id, w.get_mapping_target().to_string())).is_ok() {
+            w.set_saving(true);
+            w.set_notice("正在分配端口…".into());
+        }
+    });
     let create = tx.clone();
     let weak = ui.as_weak();
     ui.on_create_profile(move || {
@@ -734,7 +750,7 @@ pub fn gui() -> Result<()> {
             let mut saved = false;
             let writing = matches!(
                 &task,
-                Some(Task::Create | Task::Start(_) | Task::Save(_, _))
+                Some(Task::Create | Task::Start(_) | Task::Save(_, _) | Task::Assign(_, _))
             );
             let result = (|| -> Result<Value> {
                 if !prepared {
@@ -749,6 +765,10 @@ pub fn gui() -> Result<()> {
                 }
                 match task.take() {
                     Some(Task::Select(id)) => selected = id,
+                    Some(Task::Assign(id, target)) => {
+                        let preview = mapping::assign(&mut db(&root())?, id, &target)?;
+                        return Ok(json!({"mappingPreview":preview,"id":id}));
+                    }
                     Some(Task::Start(id)) => {
                         runtime::start_gui(&mut db(&root())?, id)?;
                         selected = id;
@@ -852,6 +872,14 @@ pub fn gui() -> Result<()> {
                     return;
                 }
             };
+            if let Some(preview) = s["mappingPreview"].as_str() {
+                w.set_saving(false);
+                if w.get_dialog() == 1 && w.get_target().as_str() == s["id"].to_string() {
+                    w.set_mapping_preview(preview.into());
+                    w.set_notice("端口已保存，取消编辑不会撤销分配。".into());
+                }
+                return;
+            }
             let old = w
                 .get_profiles()
                 .row_data(w.get_selection() as usize)

@@ -49,6 +49,7 @@ fn db(dir: &Path) -> Result<Connection> {
         [],
     )?;
     c.execute_batch(events::SCHEMA)?;
+    c.execute_batch(mapping::SCHEMA)?;
     Ok(c)
 }
 
@@ -311,6 +312,8 @@ fn manage(
             // Keep only the retired number. Never reuse a deleted identity.
             events::manage(c, dir, id, &json!({"action":"clear_records"}))?;
             for table in [
+                "virtual_origins",
+                "virtual_entry",
                 "exit_info",
                 "flows",
                 "tasks",
@@ -340,7 +343,9 @@ fn manage(
                 None => merged_config(c, cfg, a)?,
             };
             if op == "copy" {
-                id = register(c, &cfg, None)?
+                let source = id;
+                id = register(c, &cfg, None)?;
+                mapping::inherit(c, source, id)?;
             } else {
                 if op == "regenerate"
                     || a["config"].as_object().is_some_and(|patch| {
@@ -391,6 +396,7 @@ pub mod capture;
 pub mod debug;
 mod events;
 pub mod locale;
+mod mapping;
 mod monitor;
 mod provision;
 mod proxy;
