@@ -5,7 +5,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::process::Command;
 
-const BIN: &str = env!("CARGO_BIN_EXE_BrowserLite");
+const BIN: &str = env!("CARGO_BIN_EXE_agent-browser-test");
 const TARGET: &str = "http://example.com/";
 
 fn cli(directory: &Path) -> Command {

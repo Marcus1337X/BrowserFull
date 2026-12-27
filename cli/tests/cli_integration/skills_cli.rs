@@ -16,7 +16,7 @@ static FORK_LOCK: Mutex<()> = Mutex::new(());
 
 fn copy_binary(dest: &Path) {
     let _guard = FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    fs::copy(env!("CARGO_BIN_EXE_BrowserLite"), dest).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_agent-browser-test"), dest).unwrap();
 }
 
 fn run_output(command: &mut Command) -> Output {
@@ -155,7 +155,7 @@ fn skills_get_ref_loads_one_reference_through_cli_and_mcp() {
 fn skills_get_unknown_name_points_to_skills_list() {
     let temp = tempfile::tempdir().unwrap();
     let output = run_output(
-        Command::new(env!("CARGO_BIN_EXE_BrowserLite"))
+        Command::new(env!("CARGO_BIN_EXE_agent-browser-test"))
             .args(["skills", "get", "missing-skill"])
             .env("AGENT_BROWSER_SKILLS_DIR", temp.path()),
     );

@@ -14,6 +14,23 @@ categories = ["command-line-utilities", "web-programming"]
 name="BrowserLite"
 path="src/main.rs"
 
+# Build the inherited CLI only as a separate regression fixture. The shipped
+# BrowserLite target keeps its restricted command set with any feature selection.
+[features]
+upstream-cli-tests = []
+
+[[bin]]
+name = "agent-browser-test"
+path = "src/upstream_test_cli.rs"
+required-features = ["upstream-cli-tests"]
+test = false
+bench = false
+
+[[test]]
+name = "cli_integration"
+path = "tests/cli_integration/main.rs"
+required-features = ["upstream-cli-tests"]
+
 [build-dependencies]
 slint-build = "=1.19.1"
 

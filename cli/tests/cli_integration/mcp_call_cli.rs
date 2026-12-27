@@ -6,7 +6,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 fn command(home: &TempDir) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_BrowserLite"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_agent-browser-test"));
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("AGENT_BROWSER_") {
             command.env_remove(key);

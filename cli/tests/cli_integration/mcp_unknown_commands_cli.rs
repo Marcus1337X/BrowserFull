@@ -13,7 +13,7 @@ fn mcp_batch_rejects_invalid_commands() {
         "commands": [["cookies", "delete", "foo"], ["close", "--all"]]
     })
     .to_string();
-    let output = Command::new(env!("CARGO_BIN_EXE_BrowserLite"))
+    let output = Command::new(env!("CARGO_BIN_EXE_agent-browser-test"))
         .env_clear()
         .envs(
             ["SystemRoot", "windir", "TEMP", "TMP"]

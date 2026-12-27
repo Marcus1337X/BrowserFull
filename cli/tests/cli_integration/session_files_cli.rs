@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::{Builder, TempDir};
 
-const BIN: &str = env!("CARGO_BIN_EXE_BrowserLite");
+const BIN: &str = env!("CARGO_BIN_EXE_agent-browser-test");
 const SESSION: &str = "sf";
 const TIMEOUT: Duration = Duration::from_secs(15);
 

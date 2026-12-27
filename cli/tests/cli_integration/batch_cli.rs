@@ -38,7 +38,7 @@ impl Fixture {
 
     fn spawn(&self, args: &[&str]) -> Child {
         let root = self.0.path();
-        Command::new(env!("CARGO_BIN_EXE_BrowserLite"))
+        Command::new(env!("CARGO_BIN_EXE_agent-browser-test"))
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", root)

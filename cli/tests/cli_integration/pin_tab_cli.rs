@@ -8,7 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
-const BIN: &str = env!("CARGO_BIN_EXE_BrowserLite");
+const BIN: &str = env!("CARGO_BIN_EXE_agent-browser-test");
 
 struct TestServer {
     port: u16,

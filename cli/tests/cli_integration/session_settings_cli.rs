@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 use tempfile::TempDir;
 
-const BIN: &str = env!("CARGO_BIN_EXE_BrowserLite");
+const BIN: &str = env!("CARGO_BIN_EXE_agent-browser-test");
 const SESSION: &str = "sec";
 
 struct Session {

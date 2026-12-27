@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 use std::process::{Command, Output, Stdio};
 use tempfile::TempDir;
 
-const BIN: &str = env!("CARGO_BIN_EXE_BrowserLite");
+const BIN: &str = env!("CARGO_BIN_EXE_agent-browser-test");
 
 /// Winsock fails to initialize (os error 10106) without SystemRoot, so a
 /// cleared environment keeps the variables Windows needs to open sockets.

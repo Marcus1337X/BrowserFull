@@ -2,7 +2,7 @@ use serde_json::Value;
 use std::process::{Command, Output};
 use tempfile::TempDir;
 
-const BIN: &str = env!("CARGO_BIN_EXE_BrowserLite");
+const BIN: &str = env!("CARGO_BIN_EXE_agent-browser-test");
 
 fn run(args: &[&str]) -> (TempDir, Output) {
     let temp = tempfile::tempdir().unwrap();

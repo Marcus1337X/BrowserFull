@@ -9,7 +9,7 @@ use std::fs;
 use std::process::{Command, Output};
 use tempfile::TempDir;
 
-const BIN: &str = env!("CARGO_BIN_EXE_BrowserLite");
+const BIN: &str = env!("CARGO_BIN_EXE_agent-browser-test");
 const EMPTY: &str = "Allowed domains list is empty";
 
 fn run(home: &TempDir, envs: &[(&str, &str)], args: &[&str]) -> (Output, String) {

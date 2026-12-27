@@ -11,7 +11,7 @@ use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use serde_json::Value;
 use tempfile::TempDir;
 
-const BIN: &str = env!("CARGO_BIN_EXE_BrowserLite");
+const BIN: &str = env!("CARGO_BIN_EXE_agent-browser-test");
 const CA_A: &str = include_str!("../fixtures/tls/ca-a.pem");
 const CA_B: &str = include_str!("../fixtures/tls/ca-b.pem");
 

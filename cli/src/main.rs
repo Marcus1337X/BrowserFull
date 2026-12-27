@@ -1969,7 +1969,11 @@ fn main() {
     // These settings are also read directly by the daemon before flag parsing.
     env::remove_var("AGENT_BROWSER_EXTENSIONS");
     env::set_var("AGENT_BROWSER_PLUGINS", "[]");
-    env::remove_var("AGENT_BROWSER_DASHBOARD");
+    // Cargo fixes this at build time; renaming the EXE cannot enable the fixture.
+    let upstream_test = env!("CARGO_BIN_NAME") == "agent-browser-test";
+    if !upstream_test {
+        env::remove_var("AGENT_BROWSER_DASHBOARD");
+    }
     // A managed browser persists its own profile. Never restore, save or expire
     // state in the upstream CLI's shared directory, including in the daemon.
     if lite::enabled() || env::var_os("BROWSERLITE_ENV").is_some() {
@@ -2111,14 +2115,13 @@ fn main() {
         env::set_var("AGENT_BROWSER_NAMESPACE", namespace);
     }
     let mut clean = clean_args(&args);
-    if flags.cli_extensions
-        || clean.first().is_some_and(|cmd| {
-            mcp::removed_command(cmd)
-                || (cmd == "mcp" && !lite::enabled())
-                || (cmd == "session" && clean.get(1).is_none_or(|v| v != "info"))
-                || (cmd == "get" && clean.get(1).is_some_and(|v| v == "cdp-url"))
-        })
-    {
+    let unsupported = clean.first().is_some_and(|cmd| {
+        mcp::removed_command(cmd)
+            || (cmd == "mcp" && !lite::enabled())
+            || (cmd == "session" && clean.get(1).is_none_or(|v| v != "info"))
+            || (cmd == "get" && clean.get(1).is_some_and(|v| v == "cdp-url"))
+    });
+    if flags.cli_extensions || (!upstream_test && unsupported) {
         eprintln!("Unsupported BrowserLite command or extension. Use --mcp for BrowserLite MCP.");
         exit(1);
     }

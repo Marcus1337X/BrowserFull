@@ -14,7 +14,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 use tempfile::TempDir;
 
-const BIN: &str = env!("CARGO_BIN_EXE_BrowserLite");
+const BIN: &str = env!("CARGO_BIN_EXE_agent-browser-test");
 const FIRST_TEXT: &str = "Checking the session";
 const FINAL_TEXT: &str = "All done";
 

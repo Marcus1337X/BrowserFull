@@ -15,7 +15,7 @@ use std::process::{Command, Output};
 use std::time::Duration;
 use tempfile::TempDir;
 
-const BIN: &str = env!("CARGO_BIN_EXE_BrowserLite");
+const BIN: &str = env!("CARGO_BIN_EXE_agent-browser-test");
 const SESSION: &str = "policy";
 const DENIED: &str = "denied by policy";
 const LAUNCH_FAILED: &str = "Auto-launch failed";
