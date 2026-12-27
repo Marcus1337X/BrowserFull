@@ -297,10 +297,18 @@ impl MethodTapSender {
                 // Leave room for small progress/terminal events while the writer
                 // is awaiting a buffered body. Never block the CDP reader.
                 let bytes = event.params["data"].as_str().map_or(0, str::len)
-                    + event.params["request"]["postData"].as_str().map_or(0, str::len)
-                    + event.params["request"]["postDataEntries"].as_array()
-                        .into_iter().flatten().map(|v| v["bytes"].as_str().map_or(0, str::len)).sum::<usize>()
-                    + event.params["response"]["payloadData"].as_str().map_or(0, str::len);
+                    + event.params["request"]["postData"]
+                        .as_str()
+                        .map_or(0, str::len)
+                    + event.params["request"]["postDataEntries"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|v| v["bytes"].as_str().map_or(0, str::len))
+                        .sum::<usize>()
+                    + event.params["response"]["payloadData"]
+                        .as_str()
+                        .map_or(0, str::len);
                 let cost = u32::try_from(bytes).unwrap_or(u32::MAX).max(1);
                 if let Ok(permit) = budget.clone().try_acquire_many_owned(cost) {
                     match tx.try_send((event, permit)) {
@@ -1095,9 +1103,10 @@ impl CdpClient {
                             0
                         };
                         let mut payload = if chunk {
-                            event.params.as_object_mut().map(|fields| {
-                                (fields.remove("data"), fields.remove("chunk"))
-                            })
+                            event
+                                .params
+                                .as_object_mut()
+                                .map(|fields| (fields.remove("data"), fields.remove("chunk")))
                         } else {
                             None
                         };
@@ -1400,13 +1409,16 @@ impl CdpClient {
         self.ensure_answerable(method, &route)?;
         // Keep a bounded recovery window for responses that finish before
         // streamResourceContent attaches. Re-enabling Network resets the limits.
-        let params = if method == "Network.enable" && std::env::var_os("BROWSERLITE_ENV").is_some() {
+        let params = if method == "Network.enable" && std::env::var_os("BROWSERLITE_ENV").is_some()
+        {
             let mut options = params.unwrap_or_else(|| serde_json::json!({}));
             if let Some(fields) = options.as_object_mut() {
                 // Binary payloads expand by 4/3 in the inspector's base64
                 // representation. HAR can also re-enable Network mid-session.
-                for (key, minimum) in [("maxResourceBufferSize", 16 * 1024 * 1024_u64),
-                                       ("maxTotalBufferSize", 128 * 1024 * 1024_u64)] {
+                for (key, minimum) in [
+                    ("maxResourceBufferSize", 16 * 1024 * 1024_u64),
+                    ("maxTotalBufferSize", 128 * 1024 * 1024_u64),
+                ] {
                     if fields.get(key).and_then(Value::as_u64).unwrap_or(0) < minimum {
                         fields.insert(key.to_string(), minimum.into());
                     }
@@ -1554,11 +1566,14 @@ impl CdpClient {
         let mut taps = self.method_taps.lock().unwrap_or_else(|e| e.into_inner());
         if !self.closed.load(Ordering::SeqCst) {
             taps.retain(|(_, existing)| !existing.is_closed());
-            taps.push((methods, MethodTapSender::Capture {
-                tx,
-                budget: Arc::new(tokio::sync::Semaphore::new(24 * 1024 * 1024)),
-                lost: lost.clone(),
-            }));
+            taps.push((
+                methods,
+                MethodTapSender::Capture {
+                    tx,
+                    budget: Arc::new(tokio::sync::Semaphore::new(24 * 1024 * 1024)),
+                    lost: lost.clone(),
+                },
+            ));
         }
         (rx, lost)
     }

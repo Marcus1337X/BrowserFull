@@ -79,8 +79,11 @@ async fn receive(id: &str, tx: &watch::Sender<Frame>) -> Result<()> {
     let path = SessionFile::Stream.path_in(&crate::lite::root().join("sessions"), id);
     let port = std::fs::read_to_string(path)?.trim().parse::<u16>()?;
     let url = format!("ws://127.0.0.1:{port}/preview/{id}");
-    let (mut ws, response) =
-        timeout(Duration::from_secs(3), tokio_tungstenite::connect_async(url)).await??;
+    let (mut ws, response) = timeout(
+        Duration::from_secs(3),
+        tokio_tungstenite::connect_async(url),
+    )
+    .await??;
     if !response.headers().contains_key("x-browserlite-preview") {
         return Err("preview unavailable".into());
     }
@@ -90,7 +93,8 @@ async fn receive(id: &str, tx: &watch::Sender<Frame>) -> Result<()> {
     let mut previous = String::new();
     loop {
         ws.send(Message::Text(request.into())).await?;
-        let Some(Ok(Message::Text(text))) = timeout(Duration::from_secs(6), ws.next()).await? else {
+        let Some(Ok(Message::Text(text))) = timeout(Duration::from_secs(6), ws.next()).await?
+        else {
             return Ok(());
         };
         let skipped = text == "!";

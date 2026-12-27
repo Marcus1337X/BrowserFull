@@ -2,7 +2,10 @@
 use crate::native::cdp::client::CdpClient;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use std::{sync::Arc, time::{Duration, Instant}};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio::net::TcpStream;
 use tokio::sync::{watch, RwLock};
 use tokio_tungstenite::{tungstenite::Message, WebSocketStream};
@@ -35,7 +38,13 @@ pub(super) async fn serve(
         if let Some(last) = captured {
             let age = last.elapsed();
             let quiet = unchanged && activity.elapsed() >= age;
-            let interval = if quiet { 8 } else if costly { 4 } else { 3 };
+            let interval = if quiet {
+                8
+            } else if costly {
+                4
+            } else {
+                3
+            };
             if adaptive && age < Duration::from_secs(interval) {
                 if socket.send(Message::Text("!".into())).await.is_err() {
                     return;

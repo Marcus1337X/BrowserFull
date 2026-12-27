@@ -122,10 +122,7 @@ pub(super) fn test_config(proxy: &Value) -> Result<Value> {
 }
 
 pub fn preflight(a: &Value) -> Result<Option<Value>> {
-    if !matches!(
-        a["action"].as_str(),
-        Some("edit" | "copy" | "regenerate")
-    ) {
+    if !matches!(a["action"].as_str(), Some("edit" | "copy" | "regenerate")) {
         return Ok(None);
     }
     match a["config"].get("proxy") {
@@ -215,7 +212,9 @@ fn parses_proxy_formats() {
         "https://[::1]:443"
     );
     assert!(Address::parse("http://bad:0").is_err());
-    assert!(Address::parse("socks5://a:p%40ss@host:80").unwrap().needs_relay());
+    assert!(Address::parse("socks5://a:p%40ss@host:80")
+        .unwrap()
+        .needs_relay());
     assert!(!Address::parse("socks5://host:80").unwrap().needs_relay());
     assert!(!Address::parse("http://a:b@host:80").unwrap().needs_relay());
     assert!(Address::parse("socks5://a:@host:80").is_err());

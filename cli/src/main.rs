@@ -1974,10 +1974,17 @@ fn main() {
     // state in the upstream CLI's shared directory, including in the daemon.
     if lite::enabled() || env::var_os("BROWSERLITE_ENV").is_some() {
         for key in [
-            "AGENT_BROWSER_NAMESPACE", "AGENT_BROWSER_STATE", "AGENT_BROWSER_STATE_EXPIRE_DAYS",
-            "AGENT_BROWSER_SESSION_NAME", "AGENT_BROWSER_RESTORE", "AGENT_BROWSER_RESTORE_SAVE",
-            "AGENT_BROWSER_RESTORE_CHECK_URL", "AGENT_BROWSER_RESTORE_CHECK_TEXT",
-            "AGENT_BROWSER_RESTORE_CHECK_FN", "AGENT_BROWSER_CDP", "AGENT_BROWSER_AUTO_CONNECT",
+            "AGENT_BROWSER_NAMESPACE",
+            "AGENT_BROWSER_STATE",
+            "AGENT_BROWSER_STATE_EXPIRE_DAYS",
+            "AGENT_BROWSER_SESSION_NAME",
+            "AGENT_BROWSER_RESTORE",
+            "AGENT_BROWSER_RESTORE_SAVE",
+            "AGENT_BROWSER_RESTORE_CHECK_URL",
+            "AGENT_BROWSER_RESTORE_CHECK_TEXT",
+            "AGENT_BROWSER_RESTORE_CHECK_FN",
+            "AGENT_BROWSER_CDP",
+            "AGENT_BROWSER_AUTO_CONNECT",
             "AGENT_BROWSER_PROVIDER",
         ] {
             env::remove_var(key);

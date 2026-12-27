@@ -189,7 +189,11 @@ pub(crate) fn expand(params: &Value) -> Result<Option<Value>, String> {
     let action = params["arguments"]["action"].as_str();
     let Some(&(_, target)) = group.actions.iter().find(|&&(key, _)| action == Some(key)) else {
         let choices: Vec<_> = group.actions.iter().map(|&(key, _)| key).collect();
-        return Err(format!("{} requires action: {}", group.name, choices.join(", ")));
+        return Err(format!(
+            "{} requires action: {}",
+            group.name,
+            choices.join(", ")
+        ));
     };
     let mut call = params.clone();
     call["name"] = json!(target);
@@ -212,7 +216,10 @@ mod tests {
         for group in GROUPS {
             let merged = listed.iter().find(|t| t["name"] == group.name).unwrap();
             let schema = &merged["inputSchema"];
-            assert!(schema["required"].as_array().unwrap().contains(&json!("action")));
+            assert!(schema["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("action")));
             let choices = schema["properties"]["action"]["enum"].as_array().unwrap();
             assert_eq!(choices.len(), group.actions.len());
             for &(action, old) in group.actions {
@@ -225,16 +232,28 @@ mod tests {
                     "action":action, "session":"123456"
                 }});
                 let expanded = expand(&request).unwrap().unwrap();
-                assert_eq!(expanded, json!({"name":old,"arguments":{"session":"123456"}}));
+                assert_eq!(
+                    expanded,
+                    json!({"name":old,"arguments":{"session":"123456"}})
+                );
                 assert!(expand(&expanded).unwrap().is_none());
                 assert!(check_lite_call(old, &expanded["arguments"]).is_ok());
             }
-            for args in [json!({}), json!({"action":"invalid"}), json!({"action":true})] {
+            for args in [
+                json!({}),
+                json!({"action":"invalid"}),
+                json!({"action":true}),
+            ] {
                 assert!(expand(&json!({"name":group.name,"arguments":args})).is_err());
             }
         }
-        assert_eq!(listed.len() + seen.len() - GROUPS.len(),
-            original.iter().filter(|t| lite_tool_allowed(t["name"].as_str().unwrap())).count());
+        assert_eq!(
+            listed.len() + seen.len() - GROUPS.len(),
+            original
+                .iter()
+                .filter(|t| lite_tool_allowed(t["name"].as_str().unwrap()))
+                .count()
+        );
     }
 
     #[test]
@@ -246,7 +265,13 @@ mod tests {
         check["inputSchema"]["required"] = json!([]);
         defs.retain(|t| t["name"] != TOOL_GET_TITLE);
         prepare(&mut defs);
-        for name in [TOOL_BACK, TOOL_FORWARD, TOOL_CHECK, TOOL_UNCHECK, TOOL_GET_URL] {
+        for name in [
+            TOOL_BACK,
+            TOOL_FORWARD,
+            TOOL_CHECK,
+            TOOL_UNCHECK,
+            TOOL_GET_URL,
+        ] {
             assert!(defs.iter().any(|t| t["name"] == name));
         }
     }

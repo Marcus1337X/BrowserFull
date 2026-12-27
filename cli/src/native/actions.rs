@@ -3724,13 +3724,22 @@ impl DaemonState {
                         "Network.dataReceived" if self.har_recording => {
                             if let Some(id) = event.params.get("requestId").and_then(|v| v.as_str())
                             {
-                                if let Some(entry) = self.har_entries.iter_mut().rev().find(|e| e.request_id == id) {
+                                if let Some(entry) = self
+                                    .har_entries
+                                    .iter_mut()
+                                    .rev()
+                                    .find(|e| e.request_id == id)
+                                {
                                     if let Some(len) = event.params["dataLength"].as_i64() {
                                         let total = entry.decoded_body_size.get_or_insert(0);
                                         *total = total.saturating_add(len.max(0));
                                     }
-                                    if let Some(len) = event.params["encodedDataLength"].as_i64().filter(|v| *v > 0) {
-                                        entry.response_body_size = entry.response_body_size.max(0).saturating_add(len);
+                                    if let Some(len) = event.params["encodedDataLength"]
+                                        .as_i64()
+                                        .filter(|v| *v > 0)
+                                    {
+                                        entry.response_body_size =
+                                            entry.response_body_size.max(0).saturating_add(len);
                                     }
                                     self.har_progress
                                         .insert(id.to_string(), std::time::Instant::now());
@@ -14500,7 +14509,9 @@ async fn download_to_path(cmd: &Value, state: &mut DaemonState) -> Result<Value,
                     "Browser.downloadProgress",
                     "Page.downloadProgress",
                 ) {
-                    let Some(guid) = downloaded_guid.as_deref() else { continue };
+                    let Some(guid) = downloaded_guid.as_deref() else {
+                        continue;
+                    };
                     if event.params["guid"].as_str() != Some(guid) {
                         continue;
                     }
@@ -15245,7 +15256,9 @@ async fn handle_react_renders_start(cmd: &Value, state: &mut DaemonState) -> Res
     let started = mgr.evaluate(react::scripts::RENDERS_INIT, None).await;
     if started != Ok(Value::Bool(true)) {
         let _ = mgr.remove_script_to_evaluate(&identifier).await;
-        return Err(started.err().unwrap_or_else(|| "React DevTools hook unavailable".into()));
+        return Err(started
+            .err()
+            .unwrap_or_else(|| "React DevTools hook unavailable".into()));
     }
     state.render_scripts.insert(sid, identifier.clone());
     let _ = cmd;
@@ -15544,28 +15557,45 @@ async fn handle_clipboard(cmd: &Value, state: &mut DaemonState) -> Result<Value,
     if std::env::var_os("BROWSERLITE_ENV").is_some() {
         return match action {
             "write" => {
-                let text = cmd["text"].as_str().or_else(|| cmd["value"].as_str())
+                let text = cmd["text"]
+                    .as_str()
+                    .or_else(|| cmd["value"].as_str())
                     .ok_or("Missing clipboard text")?;
                 state.lite_clipboard = text.to_owned();
                 Ok(json!({"written": text}))
             }
             "read" => Ok(json!({"text":state.lite_clipboard})),
             "copy" => {
-                let value = state.browser.as_ref().ok_or("Browser not launched")?
-                    .evaluate(r#"(() => {
+                let value = state
+                    .browser
+                    .as_ref()
+                    .ok_or("Browser not launched")?
+                    .evaluate(
+                        r#"(() => {
                         const e = document.activeElement;
                         if (e && typeof e.selectionStart === 'number') {
                             return e.value.slice(e.selectionStart,e.selectionEnd);
                         }
                         return window.getSelection()?.toString() ?? '';
-                    })()"#, None).await?;
-                let selected = value.as_str().filter(|s| !s.is_empty()).ok_or("没有选中的文本")?;
+                    })()"#,
+                        None,
+                    )
+                    .await?;
+                let selected = value
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .ok_or("没有选中的文本")?;
                 state.lite_clipboard = selected.to_owned();
                 Ok(json!({"copied":true}))
             }
             "paste" => {
-                client.send_command("Input.insertText", Some(json!({"text":state.lite_clipboard})),
-                    Some(&session_id)).await?;
+                client
+                    .send_command(
+                        "Input.insertText",
+                        Some(json!({"text":state.lite_clipboard})),
+                        Some(&session_id),
+                    )
+                    .await?;
                 Ok(json!({"pasted":true}))
             }
             _ => Err("Unknown clipboard operation".into()),
@@ -19266,11 +19296,19 @@ fn har_finish_sizes(entry: &mut HarEntry) {
         entry.decoded_body_size = Some(0);
         return;
     }
-    let header = |key: &str| entry.response_headers.iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case(key))
-        .map(|(_, value)| value.trim());
-    let compressed = header("content-encoding").is_some_and(|v| !v.eq_ignore_ascii_case("identity"));
-    if let Some(len) = header("content-length").and_then(|v| v.parse::<i64>().ok()).filter(|v| *v >= 0) {
+    let header = |key: &str| {
+        entry
+            .response_headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(key))
+            .map(|(_, value)| value.trim())
+    };
+    let compressed =
+        header("content-encoding").is_some_and(|v| !v.eq_ignore_ascii_case("identity"));
+    if let Some(len) = header("content-length")
+        .and_then(|v| v.parse::<i64>().ok())
+        .filter(|v| *v >= 0)
+    {
         entry.response_body_size = len;
     } else if !compressed {
         entry.response_body_size = entry.decoded_body_size.unwrap_or(entry.response_body_size);
@@ -21410,14 +21448,22 @@ async fn handle_auth_login(cmd: &Value, state: &mut DaemonState) -> Result<Value
 // ---------------------------------------------------------------------------
 
 fn take_confirmation(cmd: &Value, state: &mut DaemonState) -> Result<PendingConfirmation, String> {
-    let pending = state.pending_confirmation.as_ref().ok_or("No pending confirmation")?;
+    let pending = state
+        .pending_confirmation
+        .as_ref()
+        .ok_or("No pending confirmation")?;
     if std::env::var_os("BROWSERLITE_ENV").is_some() {
-        let requested = cmd["confirmationId"].as_str().ok_or("Missing confirmation ID")?;
+        let requested = cmd["confirmationId"]
+            .as_str()
+            .ok_or("Missing confirmation ID")?;
         if pending.cmd["id"].as_str() != Some(requested) {
             return Err("Confirmation ID mismatch".into());
         }
     }
-    state.pending_confirmation.take().ok_or_else(|| "No pending confirmation".into())
+    state
+        .pending_confirmation
+        .take()
+        .ok_or_else(|| "No pending confirmation".into())
 }
 
 pub(crate) async fn handle_confirm(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
@@ -36237,8 +36283,10 @@ printf '%s' '{"protocol":"agent-browser.plugin.v1","success":true,"browser":{"cd
     fn har_content_length_is_distinct_from_decoded_size() {
         let mut entry = HarEntry {
             method: "GET".into(),
-            response_headers: vec![("Content-Length".into(), "32".into()),
-                                   ("Content-Encoding".into(), "gzip".into())],
+            response_headers: vec![
+                ("Content-Length".into(), "32".into()),
+                ("Content-Encoding".into(), "gzip".into()),
+            ],
             decoded_body_size: Some(100),
             ..Default::default()
         };

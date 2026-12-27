@@ -128,9 +128,14 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
         }
         "record_start" | "record_stop" => {
             let enabled = action == "record_start";
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_micros() as i64;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_micros() as i64;
             c.execute("INSERT OR IGNORE INTO recording_changes SELECT env,0,enabled FROM recording WHERE env=?", [id])?;
-            c.execute("INSERT OR REPLACE INTO recording_changes VALUES(?,?,?)", params![id,now,enabled])?;
+            c.execute(
+                "INSERT OR REPLACE INTO recording_changes VALUES(?,?,?)",
+                params![id, now, enabled],
+            )?;
             c.execute(
                 "INSERT OR REPLACE INTO recording VALUES(?,?)",
                 params![id, enabled],

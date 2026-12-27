@@ -3,7 +3,7 @@
 use super::proxy::Address;
 use std::{env, sync::Arc, time::Duration};
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional},
+    io::{copy_bidirectional, AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
     task::{JoinHandle, JoinSet},
     time::timeout,
@@ -37,7 +37,10 @@ impl Upstream {
             return Err("未指定 SOCKS5 认证信息");
         }
         let endpoint = address.server().map_err(|_| "无效的 SOCKS5 配置")?;
-        let endpoint = endpoint.strip_prefix("socks5://").ok_or(UNREACHABLE)?.to_owned();
+        let endpoint = endpoint
+            .strip_prefix("socks5://")
+            .ok_or(UNREACHABLE)?
+            .to_owned();
         let mut auth = vec![1];
         for field in [&address.user, &address.password] {
             // Address::server validates the RFC 1929 byte lengths.
@@ -48,15 +51,29 @@ impl Upstream {
     }
 
     async fn connect(&self) -> Result<TcpStream, &'static str> {
-        let mut stream = TcpStream::connect(self.endpoint.as_str()).await.map_err(|_| UNREACHABLE)?;
-        stream.write_all(&[5, 1, 2]).await.map_err(|_| UNREACHABLE)?;
+        let mut stream = TcpStream::connect(self.endpoint.as_str())
+            .await
+            .map_err(|_| UNREACHABLE)?;
+        stream
+            .write_all(&[5, 1, 2])
+            .await
+            .map_err(|_| UNREACHABLE)?;
         let mut reply = [0; 2];
-        stream.read_exact(&mut reply).await.map_err(|_| UNREACHABLE)?;
+        stream
+            .read_exact(&mut reply)
+            .await
+            .map_err(|_| UNREACHABLE)?;
         if reply != [5, 2] {
             return Err("SOCKS5 代理不接受账号密码认证");
         }
-        stream.write_all(&self.auth).await.map_err(|_| UNREACHABLE)?;
-        stream.read_exact(&mut reply).await.map_err(|_| AUTH_FAILED)?;
+        stream
+            .write_all(&self.auth)
+            .await
+            .map_err(|_| UNREACHABLE)?;
+        stream
+            .read_exact(&mut reply)
+            .await
+            .map_err(|_| AUTH_FAILED)?;
         if reply != [1, 0] {
             return Err(AUTH_FAILED);
         }
@@ -121,9 +138,18 @@ pub(super) async fn start(address: &Address) -> Result<Relay, &'static str> {
     let upstream = Arc::new(Upstream::new(address)?);
     // Report authentication failures before Chrome starts instead of a generic
     // ERR_SOCKS_CONNECTION_FAILED on the first navigation.
-    drop(timeout(HANDSHAKE, upstream.connect()).await.map_err(|_| "SOCKS5 认证超时")??);
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.map_err(|_| "无法启动本地代理")?;
-    let url = format!("socks5://{}", listener.local_addr().map_err(|_| UNREACHABLE)?);
+    drop(
+        timeout(HANDSHAKE, upstream.connect())
+            .await
+            .map_err(|_| "SOCKS5 认证超时")??,
+    );
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .map_err(|_| "无法启动本地代理")?;
+    let url = format!(
+        "socks5://{}",
+        listener.local_addr().map_err(|_| UNREACHABLE)?
+    );
     let task = tokio::spawn(async move {
         let mut connections = JoinSet::new();
         loop {
@@ -161,12 +187,14 @@ pub(crate) async fn for_browser(
         let conn = rusqlite::Connection::open_with_flags(
             super::root().join("browser.db"),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        ).map_err(|_| fail)?;
+        )
+        .map_err(|_| fail)?;
         conn.query_row(
             "SELECT json_extract(active,'$.proxy') FROM env WHERE id=?1 AND owner=?2",
             rusqlite::params![id, owner],
             |row| row.get(0),
-        ).map_err(|_| fail)?
+        )
+        .map_err(|_| fail)?
     };
     let address = Address::parse(&raw).map_err(|_| fail)?;
     let expected = address.server().map_err(|_| fail)?;
@@ -201,8 +229,10 @@ mod tests {
         timeout(Duration::from_secs(5), async {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = Address::parse(&format!(
-                "socks5://u:p%40x@{}", listener.local_addr().unwrap()
-            )).unwrap();
+                "socks5://u:p%40x@{}",
+                listener.local_addr().unwrap()
+            ))
+            .unwrap();
             let (failed, _) = tokio::join!(start(&addr), accept_auth(&listener, 1));
             assert!(matches!(failed, Err(AUTH_FAILED)));
             let (relay, _) = tokio::join!(start(&addr), accept_auth(&listener, 0));
@@ -225,6 +255,8 @@ mod tests {
             drop(relay);
             assert!(client.read_u8().await.is_err());
             assert!(TcpStream::connect(endpoint.as_str()).await.is_err());
-        }).await.unwrap();
+        })
+        .await
+        .unwrap();
     }
 }

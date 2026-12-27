@@ -207,9 +207,11 @@ fn revision(id: i64, cfg: &Value) -> [u8; 32] {
         .into()
 }
 fn stop_revision(c: &Connection, id: i64, cfg: &Value) -> Result<[u8; 32]> {
-    let owner = c.query_row("SELECT owner FROM env WHERE id=?", [id], |r| {
-        r.get::<_, Option<u32>>(0)
-    })?.ok_or("环境未运行")?;
+    let owner = c
+        .query_row("SELECT owner FROM env WHERE id=?", [id], |r| {
+            r.get::<_, Option<u32>>(0)
+        })?
+        .ok_or("环境未运行")?;
     let pid = runtime::daemon_pid(id)
         .filter(|pid| crate::connection::is_pid_alive(*pid))
         .ok_or("环境未就绪，请稍后重试")?;
@@ -492,12 +494,14 @@ fn progress_requires_a_live_unpublished_mcp_creation() {
     )
     .unwrap();
     assert!(!mcp_creating(&c).unwrap());
-    c.execute("INSERT INTO mcp_creation VALUES(123456)", []).unwrap();
+    c.execute("INSERT INTO mcp_creation VALUES(123456)", [])
+        .unwrap();
     assert!(mcp_creating(&c).unwrap());
     c.execute("DELETE FROM env WHERE id=123456", []).unwrap();
     assert!(!mcp_creating(&c).unwrap());
     assert_eq!(
-        c.query_row("SELECT count(*) FROM mcp_creation", [], |r| r.get::<_, i64>(0))
+        c.query_row("SELECT count(*) FROM mcp_creation", [], |r| r
+            .get::<_, i64>(0))
             .unwrap(),
         0
     );
@@ -702,7 +706,9 @@ pub fn gui() -> Result<()> {
         if w.get_saving() || w.get_testing() {
             return;
         }
-        let Some(version) = baseline.get() else { return };
+        let Some(version) = baseline.get() else {
+            return;
+        };
         match request(&w) {
             Ok(a) => {
                 if tx.send(Task::Save(a, version)).is_ok() {
@@ -726,7 +732,10 @@ pub fn gui() -> Result<()> {
         let mut task = None;
         loop {
             let mut saved = false;
-            let writing = matches!(&task, Some(Task::Create | Task::Start(_) | Task::Save(_, _)));
+            let writing = matches!(
+                &task,
+                Some(Task::Create | Task::Start(_) | Task::Save(_, _))
+            );
             let result = (|| -> Result<Value> {
                 if !prepared {
                     bundle::prepare()?;
@@ -894,8 +903,13 @@ pub fn gui() -> Result<()> {
                     6 => Some("已运行环境"),
                     3 => Some("已停止环境"),
                     4 => Some("已删除环境"),
-                    2 if index >= 0 && w.get_profiles().row_data(index as usize)
-                        .is_some_and(|p| p.pending) => Some("已保存，重启环境生效"),
+                    2 if index >= 0
+                        && w.get_profiles()
+                            .row_data(index as usize)
+                            .is_some_and(|p| p.pending) =>
+                    {
+                        Some("已保存，重启环境生效")
+                    }
                     2 => Some("已保存代理"),
                     0 => {
                         w.set_page(0);

@@ -87,7 +87,9 @@ impl Body {
             stream_missed: false,
             empty_allowed: matches!(meta["status"].as_u64(), Some(204 | 205 | 304))
                 || content_length(&meta["headers"]) == Some(0),
-            charset: meta["charset"].as_str().filter(|s| !s.is_empty())
+            charset: meta["charset"]
+                .as_str()
+                .filter(|s| !s.is_empty())
                 .and_then(|s| encoding_rs::Encoding::for_label(s.as_bytes())),
         })
     }
@@ -255,7 +257,13 @@ fn content_length(headers: &Value) -> Option<u64> {
 
 // ExtraInfo may precede or follow the request. CDP reuses requestId on
 // redirects, so skip exactly the previous hops that emitted extra info.
-fn verify_upload(c: &Connection, id: i64, session: &str, key: &(Option<String>, String), b: &mut Body) {
+fn verify_upload(
+    c: &Connection,
+    id: i64,
+    session: &str,
+    key: &(Option<String>, String),
+    b: &mut Body,
+) {
     if b.failure.as_deref() != Some("upload length not verified") {
         return;
     }
@@ -268,7 +276,9 @@ fn verify_upload(c: &Connection, id: i64, session: &str, key: &(Option<String>, 
            AND event='Network.requestWillBeSent' AND json_extract(details,'$.redirectHasExtraInfo')=1
          )",
         params![id, session, key.0, key.1], |r| r.get::<_,String>(0));
-    if let Some(length) = headers.ok().and_then(|h| serde_json::from_str::<Value>(&h).ok())
+    if let Some(length) = headers
+        .ok()
+        .and_then(|h| serde_json::from_str::<Value>(&h).ok())
         .and_then(|v| content_length(&v))
     {
         b.expected = length;
@@ -347,34 +357,32 @@ pub fn attach(client: &Arc<CdpClient>) {
     else {
         return;
     };
-    let (mut events, lost) = client.subscribe_capture(
-        &[
-            "Network.webSocketCreated",
-            "Network.webSocketWillSendHandshakeRequest",
-            "Network.webSocketHandshakeResponseReceived",
-            "Network.webSocketFrameReceived",
-            "Network.webSocketFrameSent",
-            "Network.webSocketFrameError",
-            "Network.webSocketClosed",
-            "Network.eventSourceMessageReceived",
-            "Network.requestWillBeSentExtraInfo",
-            "Network.responseReceivedExtraInfo",
-            "Runtime.consoleAPICalled",
-            "Runtime.exceptionThrown",
-            "Runtime.bindingCalled",
-            "Log.entryAdded",
-            "Debugger.scriptParsed",
-            "Debugger.paused",
-            "Debugger.resumed",
-            "Security.visibleSecurityStateChanged",
-            "Audits.issueAdded",
-            "Network.requestWillBeSent",
-            "Network.responseReceived",
-            "Network.dataReceived",
-            "Network.loadingFinished",
-            "Network.loadingFailed",
-        ],
-    );
+    let (mut events, lost) = client.subscribe_capture(&[
+        "Network.webSocketCreated",
+        "Network.webSocketWillSendHandshakeRequest",
+        "Network.webSocketHandshakeResponseReceived",
+        "Network.webSocketFrameReceived",
+        "Network.webSocketFrameSent",
+        "Network.webSocketFrameError",
+        "Network.webSocketClosed",
+        "Network.eventSourceMessageReceived",
+        "Network.requestWillBeSentExtraInfo",
+        "Network.responseReceivedExtraInfo",
+        "Runtime.consoleAPICalled",
+        "Runtime.exceptionThrown",
+        "Runtime.bindingCalled",
+        "Log.entryAdded",
+        "Debugger.scriptParsed",
+        "Debugger.paused",
+        "Debugger.resumed",
+        "Security.visibleSecurityStateChanged",
+        "Audits.issueAdded",
+        "Network.requestWillBeSent",
+        "Network.responseReceived",
+        "Network.dataReceived",
+        "Network.loadingFinished",
+        "Network.loadingFailed",
+    ]);
     let weak = Arc::downgrade(client);
     let session = uuid::Uuid::new_v4().to_string();
     let default = env::var_os("BROWSERLITE_CAPTURE").is_some();
@@ -424,24 +432,45 @@ pub fn attach(client: &Arc<CdpClient>) {
             // Decide once at request start, not when this disk writer drains
             // its queue. Preserve that choice through redirects and completion.
             if event.method == "Network.requestWillBeSent" && !request.is_empty() {
-                let stamp = p["wallTime"].as_f64().map(|s| (s * 1e6) as i64).unwrap_or(i64::MAX);
-                let record = c.query_row(
-                    "SELECT enabled FROM recording_changes WHERE env=? AND at_us<=?
-                     ORDER BY at_us DESC LIMIT 1", params![id,stamp], |r| r.get::<_,bool>(0)
-                ).optional().map(|x| x.unwrap_or(default)).unwrap_or(false);
+                let stamp = p["wallTime"]
+                    .as_f64()
+                    .map(|s| (s * 1e6) as i64)
+                    .unwrap_or(i64::MAX);
+                let record = c
+                    .query_row(
+                        "SELECT enabled FROM recording_changes WHERE env=? AND at_us<=?
+                     ORDER BY at_us DESC LIMIT 1",
+                        params![id, stamp],
+                        |r| r.get::<_, bool>(0),
+                    )
+                    .optional()
+                    .map(|x| x.unwrap_or(default))
+                    .unwrap_or(false);
                 let old = decisions.get(&key).map(|x| x.0);
-                let enabled = if p.get("redirectResponse").is_some() { old.unwrap_or(record) } else { record };
+                let enabled = if p.get("redirectResponse").is_some() {
+                    old.unwrap_or(record)
+                } else {
+                    record
+                };
                 decisions.insert(key.clone(), (enabled, p["request"]["method"] == "HEAD"));
             }
-            let decision = if matches!(event.method.as_str(),"Network.loadingFailed" | "Network.loadingFinished") {
+            let decision = if matches!(
+                event.method.as_str(),
+                "Network.loadingFailed" | "Network.loadingFinished"
+            ) {
                 decisions.remove(&key)
             } else {
                 decisions.get(&key).copied()
             };
-            let recording = !event.method.starts_with("Network.") || decision.map(|v| v.0).unwrap_or_else(|| {
-                c.query_row("SELECT enabled FROM recording WHERE env=?", [id], |r| r.get(0))
-                    .optional().map(|v| v.unwrap_or(default)).unwrap_or(false)
-            });
+            let recording = !event.method.starts_with("Network.")
+                || decision.map(|v| v.0).unwrap_or_else(|| {
+                    c.query_row("SELECT enabled FROM recording WHERE env=?", [id], |r| {
+                        r.get(0)
+                    })
+                    .optional()
+                    .map(|v| v.unwrap_or(default))
+                    .unwrap_or(false)
+                });
             if !recording {
                 continue;
             }
@@ -459,7 +488,10 @@ pub fn attach(client: &Arc<CdpClient>) {
                         let _ = b.finish(&c, Some("redirect before end"));
                     }
                     if let Some(previous) = uploads.remove(&key) {
-                        let reason = p.get("redirectResponse").is_none().then_some("upload interrupted");
+                        let reason = p
+                            .get("redirectResponse")
+                            .is_none()
+                            .then_some("upload interrupted");
                         let _ = previous.finish(&c, reason);
                     }
                     if p["request"]["hasPostData"] == true {
@@ -572,13 +604,27 @@ mod tests {
         let key = (Some("tab".to_owned()), "req".to_owned());
         let event = |name: &str, mut p: Value| {
             p["requestId"] = json!("req");
-            CdpEvent { method: format!("Network.{name}"), session_id: key.0.clone(), params: p }
+            CdpEvent {
+                method: format!("Network.{name}"),
+                session_id: key.0.clone(),
+                params: p,
+            }
         };
-        let extra = |n: u64| event("requestWillBeSentExtraInfo",
-            json!({"headers":{"content-length":n.to_string()}}));
-        let first = event("requestWillBeSent", json!({"request":{"url":"/a","method":"POST"}}));
-        let second = event("requestWillBeSent", json!({"request":{"url":"/b","method":"POST"},
-            "redirectResponse":{"status":307},"redirectHasExtraInfo":true}));
+        let extra = |n: u64| {
+            event(
+                "requestWillBeSentExtraInfo",
+                json!({"headers":{"content-length":n.to_string()}}),
+            )
+        };
+        let first = event(
+            "requestWillBeSent",
+            json!({"request":{"url":"/a","method":"POST"}}),
+        );
+        let second = event(
+            "requestWillBeSent",
+            json!({"request":{"url":"/b","method":"POST"},
+            "redirectResponse":{"status":307},"redirectHasExtraInfo":true}),
+        );
         let first_extra = extra(3);
         let second_extra = extra(5);
         for e in [&first_extra, &first, &second, &second_extra] {
@@ -588,23 +634,43 @@ mod tests {
                 upload(&mut b, &json!({"postData":"abc"}));
                 verify_upload(&c, 123456, "test", &key, &mut b);
                 if e.params["redirectHasExtraInfo"] == true {
-                    assert!(b.failure.is_some(), "must not reuse the previous hop length");
+                    assert!(
+                        b.failure.is_some(),
+                        "must not reuse the previous hop length"
+                    );
                 } else {
                     assert!(b.failure.is_none());
                 }
             }
         }
-        let mut b = Body::open(&c, tmp.path(), 123456, &second, "request", &second.params["request"])?;
+        let mut b = Body::open(
+            &c,
+            tmp.path(),
+            123456,
+            &second,
+            "request",
+            &second.params["request"],
+        )?;
         upload(&mut b, &json!({"postData":"abc"}));
         verify_upload(&c, 123456, "test", &key, &mut b);
         assert_eq!(b.expected, 5);
         let seq = b.seq;
         b.finish(&c, None)?;
-        assert!(!c.query_row("SELECT complete FROM bodies WHERE seq=?", [seq], |r| r.get::<_,bool>(0))?);
-        let response = event("responseReceived", json!({"response":{"url":"/b","status":201}}));
+        assert!(
+            !c.query_row("SELECT complete FROM bodies WHERE seq=?", [seq], |r| r
+                .get::<_, bool>(0))?
+        );
+        let response = event(
+            "responseReceived",
+            json!({"response":{"url":"/b","status":201}}),
+        );
         events::record(&c, 123456, "test", &response)?;
-        let timeline = events::manage(&c, tmp.path(), 123456,
-            &json!({"action":"timeline","config":{"event":"Network.requestWillBeSent"}}))?;
+        let timeline = events::manage(
+            &c,
+            tmp.path(),
+            123456,
+            &json!({"action":"timeline","config":{"event":"Network.requestWillBeSent"}}),
+        )?;
         assert_eq!(timeline["entries"][0]["status"], 307);
         assert_eq!(timeline["entries"][1]["status"], 201);
         Ok(())

@@ -218,7 +218,10 @@ fn viewport(cfg: &Value) -> Result<Option<(u32, u32)>> {
             .filter(|n| *n > 0)
             .ok_or("视口宽度和高度须同时设置为正整数")
     };
-    Ok(Some((dimension(&cfg["width"])?, dimension(&cfg["height"])?)))
+    Ok(Some((
+        dimension(&cfg["width"])?,
+        dimension(&cfg["height"])?,
+    )))
 }
 fn merged_config(c: &Connection, mut cfg: Value, a: &Value) -> Result<Value> {
     let op = a["action"].as_str().ok_or("action required")?;
@@ -229,11 +232,16 @@ fn merged_config(c: &Connection, mut cfg: Value, a: &Value) -> Result<Value> {
             return Err("请同时设置视口宽度和高度".into());
         }
         if let Some(value) = patch.get_mut("name") {
-            let name = value.as_str().map(str::trim).filter(|s| !s.is_empty())
+            let name = value
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
                 .ok_or("请填写环境名称")?;
             *value = json!(name);
         }
-        if op == "edit" && cfg["mode"] == "default" && !patch.contains_key("mode")
+        if op == "edit"
+            && cfg["mode"] == "default"
+            && !patch.contains_key("mode")
             && patch.get("seed").is_some_and(|v| !v.is_null())
         {
             patch.insert("mode".into(), json!("random"));
@@ -302,7 +310,14 @@ fn manage(
             c.execute("UPDATE env SET selected=1 WHERE id=(SELECT min(id) FROM env WHERE cfg IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM env WHERE selected=1)",[])?;
             // Keep only the retired number. Never reuse a deleted identity.
             events::manage(c, dir, id, &json!({"action":"clear_records"}))?;
-            for table in ["exit_info", "flows", "tasks", "recording", "recording_changes", "debugging"] {
+            for table in [
+                "exit_info",
+                "flows",
+                "tasks",
+                "recording",
+                "recording_changes",
+                "debugging",
+            ] {
                 c.execute(&format!("DELETE FROM {table} WHERE env=?"), [id])?;
             }
             c.execute("DELETE FROM log WHERE id=?", [id])?;
@@ -342,9 +357,12 @@ fn manage(
                 {
                     clear_observations(c, id)?;
                 }
-                let metadata_only = op == "edit" && a["config"].as_object().is_some_and(|patch| {
-                    patch.keys().all(|k| matches!(k.as_str(), "name" | "notes" | "tags" | "group"))
-                });
+                let metadata_only = op == "edit"
+                    && a["config"].as_object().is_some_and(|patch| {
+                        patch
+                            .keys()
+                            .all(|k| matches!(k.as_str(), "name" | "notes" | "tags" | "group"))
+                    });
                 c.execute(
                     "UPDATE env SET active=CASE WHEN ?3 AND active=cfg THEN ?1 ELSE active END,cfg=?1 WHERE id=?2",
                     params![cfg.to_string(), id, metadata_only],
@@ -394,7 +412,10 @@ fn environments_reject_external_kernels_plugins_and_extensions() {
 #[test]
 fn viewport_uses_paired_environment_dimensions() {
     assert_eq!(viewport(&json!({})).unwrap(), None);
-    assert_eq!(viewport(&json!({"width":null,"height":null})).unwrap(), None);
+    assert_eq!(
+        viewport(&json!({"width":null,"height":null})).unwrap(),
+        None
+    );
     let cfg = json!({"width":1280,"height":720});
     assert!(runtime::launch_flags(bundle::VERSION, &cfg)
         .unwrap()
@@ -413,7 +434,8 @@ fn multiple_profiles_share_one_browser_slot() {
         register(&c, &json!({"name":"test"}), Some(id)).unwrap();
     }
     assert!(register(&c, &json!({}), None).is_err());
-    c.execute("UPDATE env SET owner=1 WHERE id=100001", []).unwrap();
+    c.execute("UPDATE env SET owner=1 WHERE id=100001", [])
+        .unwrap();
     for owner in [1, 2] {
         assert!(c
             .execute("UPDATE env SET owner=? WHERE id=100002", [owner])
@@ -422,6 +444,8 @@ fn multiple_profiles_share_one_browser_slot() {
     assert!(c
         .execute("INSERT OR IGNORE INTO env(id,owner) VALUES(100011,2)", [])
         .is_err());
-    c.execute("UPDATE env SET owner=NULL WHERE id=100001", []).unwrap();
-    c.execute("UPDATE env SET owner=2 WHERE id=100002", []).unwrap();
+    c.execute("UPDATE env SET owner=NULL WHERE id=100001", [])
+        .unwrap();
+    c.execute("UPDATE env SET owner=2 WHERE id=100002", [])
+        .unwrap();
 }

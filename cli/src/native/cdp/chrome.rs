@@ -604,7 +604,11 @@ fn build_chrome_args_in(
     options: &LaunchOptions,
     inside_macos_sandbox: bool,
 ) -> Result<ChromeArgs, String> {
-    if options.extensions.as_ref().is_some_and(|exts| !exts.is_empty()) {
+    if options
+        .extensions
+        .as_ref()
+        .is_some_and(|exts| !exts.is_empty())
+    {
         return Err("BrowserLite does not support extensions".into());
     }
     // Chrome only honors the last --enable-features switch on the command
@@ -629,11 +633,18 @@ fn build_chrome_args_in(
     // resolves as disabled.
     let mut user_args: Vec<String> = Vec::new();
     for arg in &options.args {
-        let switch = arg.split('=').next().unwrap_or_default().trim_start_matches(['-', '/']);
-        if matches!(switch.to_ascii_lowercase().as_str(),
-            "load-extension" | "disable-extensions-except" | "load-component-extension"
-                | "enable-extensions")
-        {
+        let switch = arg
+            .split('=')
+            .next()
+            .unwrap_or_default()
+            .trim_start_matches(['-', '/']);
+        if matches!(
+            switch.to_ascii_lowercase().as_str(),
+            "load-extension"
+                | "disable-extensions-except"
+                | "load-component-extension"
+                | "enable-extensions"
+        ) {
             return Err("BrowserLite does not support extensions".into());
         }
         if let Some(values) = arg.strip_prefix("--enable-features=") {
@@ -3929,7 +3940,10 @@ exec sleep 60
             };
             assert!(build_chrome_args(&opts).is_err());
         }
-        for arg in ["--load-extension=/tmp/ext", "--disable-extensions-except=/tmp/ext"] {
+        for arg in [
+            "--load-extension=/tmp/ext",
+            "--disable-extensions-except=/tmp/ext",
+        ] {
             let opts = LaunchOptions {
                 args: vec![arg.to_string()],
                 ..Default::default()

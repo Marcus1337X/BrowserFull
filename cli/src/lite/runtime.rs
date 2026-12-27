@@ -26,8 +26,8 @@ pub(super) fn slot_busy(id: i64, owner: u32) -> bool {
     crate::connection::is_pid_alive(owner) || daemon_alive(id)
 }
 pub(super) fn daemon_pid(id: i64) -> Option<u32> {
-    let pid = crate::session_files::SessionFile::Pid
-        .path_in(&root().join("sessions"), &id.to_string());
+    let pid =
+        crate::session_files::SessionFile::Pid.path_in(&root().join("sessions"), &id.to_string());
     fs::read_to_string(pid)
         .ok()
         .and_then(|s| s.trim().parse::<u32>().ok())
@@ -66,9 +66,7 @@ pub(super) fn launch_flags(v: &str, cfg: &Value) -> Result<Vec<String>> {
 }
 fn launch(c: &Connection, id: i64, cfg: &Value, owner: u32) -> Result<()> {
     let dir = root();
-    let v = cfg["kernel"]
-        .as_str()
-        .ok_or("缺少内置内核版本")?;
+    let v = cfg["kernel"].as_str().ok_or("缺少内置内核版本")?;
     let exe = dir.join(kernel_path(c, v)?);
     if !exe.exists() {
         return Err("missing kernel".into());
@@ -77,7 +75,10 @@ fn launch(c: &Connection, id: i64, cfg: &Value, owner: u32) -> Result<()> {
     let download = dir.join("profiles").join(id.to_string()).join("downloads");
     fs::create_dir_all(&download)?;
     let mut opts = vec![
-        ("AGENT_BROWSER_DOWNLOAD_PATH".into(), download.display().to_string()),
+        (
+            "AGENT_BROWSER_DOWNLOAD_PATH".into(),
+            download.display().to_string(),
+        ),
         ("AGENT_BROWSER_ENABLE".into(), "react-devtools".into()),
         ("BROWSERLITE_KERNEL".into(), v.to_owned()),
         ("BROWSERLITE_OWNER".into(), owner.to_string()),
@@ -141,17 +142,25 @@ fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> 
 pub(super) fn attach_gui(c: &Connection, id: i64, owner: u32) -> Result<()> {
     let pid = std::process::id();
     let busy = "busy: owned by another client";
-    let client = c.query_row("SELECT client FROM gui_session WHERE id=?", [id],
-        |r| r.get::<_, Option<u32>>(0)).optional()?.ok_or(busy)?;
+    let client = c
+        .query_row("SELECT client FROM gui_session WHERE id=?", [id], |r| {
+            r.get::<_, Option<u32>>(0)
+        })
+        .optional()?
+        .ok_or(busy)?;
     if client.is_some_and(|p| p != pid && crate::connection::is_pid_alive(p)) {
         return Err(busy.into());
     }
-    if !crate::connection::is_pid_alive(owner) || !crate::connection::daemon_ready(&id.to_string()) {
+    if !crate::connection::is_pid_alive(owner) || !crate::connection::daemon_ready(&id.to_string())
+    {
         return Err("环境未就绪，请稍后重试".into());
     }
-    if c.execute("UPDATE gui_session SET client=?1 WHERE id=?2 AND client IS ?3
+    if c.execute(
+        "UPDATE gui_session SET client=?1 WHERE id=?2 AND client IS ?3
         AND EXISTS(SELECT 1 FROM env WHERE id=?2 AND owner=?4)",
-        params![pid, id, client, owner])? != 1 {
+        params![pid, id, client, owner],
+    )? != 1
+    {
         return Err(busy.into());
     }
     Ok(())
@@ -167,7 +176,12 @@ pub(super) fn start_gui(c: &mut Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
-fn invoke_inner(c: &mut Connection, params: &Value, call: &Call<'_>, gui_start: bool) -> Result<Value> {
+fn invoke_inner(
+    c: &mut Connection,
+    params: &Value,
+    call: &Call<'_>,
+    gui_start: bool,
+) -> Result<Value> {
     let name = params["name"].as_str().ok_or("missing tool")?;
     let a = &params["arguments"];
     crate::mcp::check_lite_call(name, a)?;
@@ -184,7 +198,9 @@ fn invoke_inner(c: &mut Connection, params: &Value, call: &Call<'_>, gui_start: 
                     "user":p.user,"password":p.password,"proxy":p.encoded()?}))
             }
             Some("proxy_test") => {
-                let proxy = a["config"].get("proxy").ok_or("请提供代理地址，直连请传 null")?;
+                let proxy = a["config"]
+                    .get("proxy")
+                    .ok_or("请提供代理地址，直连请传 null")?;
                 Some(proxy::test_config(proxy)?)
             }
             Some("network_refresh") => Some(provision::refresh(c, a, false)?),
@@ -255,14 +271,18 @@ fn invoke_inner(c: &mut Connection, params: &Value, call: &Call<'_>, gui_start: 
             return Err(format!("busy: 环境 {other} 正在使用，请先关闭再切换").into());
         }
         let pid = std::process::id();
-        let owner: Option<u32> = tx.query_row("SELECT owner FROM env WHERE id=?", [n], |r| r.get(0))?;
+        let owner: Option<u32> =
+            tx.query_row("SELECT owner FROM env WHERE id=?", [n], |r| r.get(0))?;
         if gui_start && owner.is_some() {
             return Err("环境已运行".into());
         }
         if let Some(other) = owner.filter(|p| *p != pid) {
             attach_gui(&tx, n, other)?;
         } else if owner.is_none() {
-            tx.execute("UPDATE env SET owner=?,active=cfg WHERE id=?", params![pid, n])?;
+            tx.execute(
+                "UPDATE env SET owner=?,active=cfg WHERE id=?",
+                params![pid, n],
+            )?;
         }
         launch(&tx, n, &current, owner.unwrap_or(pid))?;
         if let Err(err) = tx.commit() {
@@ -294,8 +314,10 @@ fn invoke_inner(c: &mut Connection, params: &Value, call: &Call<'_>, gui_start: 
         }
         OPTIONS.with(|v| v.borrow_mut().clear());
         if gui_start && daemon_alive(n) {
-            c.execute("INSERT OR REPLACE INTO gui_session(id) SELECT id FROM env WHERE id=? AND owner=?",
-                params![n, std::process::id()])?;
+            c.execute(
+                "INSERT OR REPLACE INTO gui_session(id) SELECT id FROM env WHERE id=? AND owner=?",
+                params![n, std::process::id()],
+            )?;
         }
         if name == "agent_browser_open" && value["isError"] != true {
             let result = debug::invoke(n, &json!({"method":"BrowserLite.summary"}));
@@ -318,10 +340,11 @@ fn invoke_inner(c: &mut Connection, params: &Value, call: &Call<'_>, gui_start: 
         value
     };
     if !name.starts_with("agent_browser_clipboard_")
-        && (name != "browserlite" || !matches!(
-            a["action"].as_str(),
-            Some("log" | "list" | "body" | "bodies" | "timeline" | "events_export" | "delete")
-        ))
+        && (name != "browserlite"
+            || !matches!(
+                a["action"].as_str(),
+                Some("log" | "list" | "body" | "bodies" | "timeline" | "events_export" | "delete")
+            ))
     {
         c.execute(
             "INSERT INTO log(id,tool,args,result) VALUES(?1,?2,?3,?4)",
@@ -369,7 +392,8 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
             .unwrap_or(Value::Null);
         let owner: Option<u32> =
             c.query_row("SELECT owner FROM env WHERE id=?", [id], |r| r.get(0))?;
-        let observed = if owner.is_some_and(|p| p == std::process::id() || attach_gui(&c, id, p).is_ok())
+        let observed = if owner
+            .is_some_and(|p| p == std::process::id() || attach_gui(&c, id, p).is_ok())
             && crate::connection::daemon_ready(&id.to_string())
         {
             let value = debug::invoke(
@@ -500,7 +524,10 @@ pub fn daemon_exit(session: &str) {
 }
 pub fn shutdown() {
     if let Ok(c) = db(&root()) {
-        let _ = c.execute("UPDATE gui_session SET client=NULL WHERE client=?", [std::process::id()]);
+        let _ = c.execute(
+            "UPDATE gui_session SET client=NULL WHERE client=?",
+            [std::process::id()],
+        );
         let _ = c.execute("DELETE FROM client_names WHERE pid=?", [std::process::id()]);
         let _ = c.execute("DELETE FROM clients WHERE pid=?", [std::process::id()]);
         let sql = format!(

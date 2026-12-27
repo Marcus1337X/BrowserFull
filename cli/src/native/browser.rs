@@ -1139,10 +1139,8 @@ async fn launch_chrome_with_graphics(
     }
     // Creation and first use run in separate processes. Share only a short
     // negative hardware probe, never profile state. Cache hits do not renew it.
-    let marker = crate::lite::root().join(format!(
-        ".software-webgl-{}",
-        crate::lite::bundle::VERSION
-    ));
+    let marker =
+        crate::lite::root().join(format!(".software-webgl-{}", crate::lite::bundle::VERSION));
     if let Ok(meta) = std::fs::symlink_metadata(&marker) {
         if meta.is_dir()
             && meta

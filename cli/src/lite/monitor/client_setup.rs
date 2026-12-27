@@ -17,8 +17,12 @@ const CHANGED: &str = "配置已变化，请重试";
 const VERIFY: &str = "配置校验失败，请检查客户端";
 
 fn config_dir(key: &str, fallback: PathBuf) -> Outcome<PathBuf> {
-    let path = env::var_os(key).filter(|v| !v.is_empty()).map_or(fallback, PathBuf::from);
-    path.is_absolute().then_some(path).ok_or("客户端配置路径无效")
+    let path = env::var_os(key)
+        .filter(|v| !v.is_empty())
+        .map_or(fallback, PathBuf::from);
+    path.is_absolute()
+        .then_some(path)
+        .ok_or("客户端配置路径无效")
 }
 
 fn target(index: i32) -> Outcome<PathBuf> {
@@ -44,11 +48,13 @@ fn target(index: i32) -> Outcome<PathBuf> {
         ),
         _ => return Err("未知客户端"),
     };
-    if !file.exists() && !marker.is_dir()
+    if !file.exists()
+        && !marker.is_dir()
         && !env::split_paths(&env::var_os("PATH").unwrap_or_default()).any(|dir| {
-            dir.is_absolute() && ["exe", "cmd", "ps1"].iter().any(|ext| {
-                dir.join(format!("{cli}.{ext}")).is_file()
-            })
+            dir.is_absolute()
+                && ["exe", "cmd", "ps1"]
+                    .iter()
+                    .any(|ext| dir.join(format!("{cli}.{ext}")).is_file())
         })
     {
         return Err("未检测到客户端");
@@ -71,7 +77,11 @@ fn same_command(command: Option<&str>, stdio: bool, exe: &str) -> Outcome<bool> 
     if old.eq_ignore_ascii_case(exe) {
         return Ok(true);
     }
-    if !old.rsplit(['/', '\\']).next().is_some_and(|s| s.eq_ignore_ascii_case("BrowserLite.exe")) {
+    if !old
+        .rsplit(['/', '\\'])
+        .next()
+        .is_some_and(|s| s.eq_ignore_ascii_case("BrowserLite.exe"))
+    {
         return Err(CONFLICT);
     }
     Ok(false)
@@ -79,15 +89,22 @@ fn same_command(command: Option<&str>, stdio: bool, exe: &str) -> Outcome<bool> 
 
 fn codex(text: &str, exe: &str) -> Outcome<Option<String>> {
     let mut doc = text.parse::<DocumentMut>().map_err(|_| INVALID)?;
-    let servers = doc.as_table_mut().entry("mcp_servers").or_insert(toml_edit::table())
-        .as_table_like_mut().ok_or(INVALID)?;
+    let servers = doc
+        .as_table_mut()
+        .entry("mcp_servers")
+        .or_insert(toml_edit::table())
+        .as_table_like_mut()
+        .ok_or(INVALID)?;
     let name = key(servers.iter().map(|(name, _)| name))?;
     if let Some(item) = servers.get_mut(&name) {
         let server = item.as_table_like_mut().ok_or(CONFLICT)?;
         let stdio = !server.contains_key("url")
-            && server.get("args").and_then(|a| a.as_array()).is_some_and(|a| {
-                a.len() == 1 && a.get(0).and_then(|v| v.as_str()) == Some("--mcp")
-            });
+            && server
+                .get("args")
+                .and_then(|a| a.as_array())
+                .is_some_and(|a| {
+                    a.len() == 1 && a.get(0).and_then(|v| v.as_str()) == Some("--mcp")
+                });
         if same_command(server.get("command").and_then(|c| c.as_str()), stdio, exe)? {
             return Ok(None);
         }
@@ -105,12 +122,18 @@ fn codex(text: &str, exe: &str) -> Outcome<Option<String>> {
 
 fn json_client(text: &str, exe: &str, claude: bool) -> Outcome<Option<String>> {
     let mut doc: Value = serde_json::from_str(text).map_err(|_| INVALID)?;
-    let servers = doc.as_object_mut().ok_or(INVALID)?.entry("mcpServers")
-        .or_insert_with(|| json!({})).as_object_mut().ok_or(INVALID)?;
+    let servers = doc
+        .as_object_mut()
+        .ok_or(INVALID)?
+        .entry("mcpServers")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or(INVALID)?;
     let name = key(servers.keys().map(String::as_str))?;
     if let Some(entry) = servers.get_mut(&name) {
         let stdio = entry["args"] == json!(["--mcp"])
-            && entry.get("url").is_none() && entry.get("serverUrl").is_none()
+            && entry.get("url").is_none()
+            && entry.get("serverUrl").is_none()
             && entry.get("type").is_none_or(|v| v == "stdio");
         if same_command(entry["command"].as_str(), stdio, exe)? {
             return Ok(None);
@@ -123,7 +146,9 @@ fn json_client(text: &str, exe: &str, claude: bool) -> Outcome<Option<String>> {
         }
         servers.insert(name, entry);
     }
-    serde_json::to_string_pretty(&doc).map(Some).map_err(|_| INVALID)
+    serde_json::to_string_pretty(&doc)
+        .map(Some)
+        .map_err(|_| INVALID)
 }
 
 fn read(path: &Path) -> Outcome<Option<String>> {
@@ -197,7 +222,10 @@ startup_timeout_sec = 45
         let saved = codex(source, EXE).unwrap().unwrap();
         let doc = saved.parse::<DocumentMut>().unwrap();
         assert!(saved.contains("# keep this"));
-        assert_eq!(doc["mcp_servers"]["other"]["command"].as_str(), Some("other"));
+        assert_eq!(
+            doc["mcp_servers"]["other"]["command"].as_str(),
+            Some("other")
+        );
         let entry = &doc["mcp_servers"]["browserlite"];
         assert_eq!(entry["command"].as_str(), Some(EXE));
         assert_eq!(entry["startup_timeout_sec"].as_integer(), Some(45));
@@ -207,8 +235,13 @@ startup_timeout_sec = 45
     #[test]
     fn json_clients_keep_existing_configuration() {
         for claude in [true, false] {
-            let saved = json_client(r#"{"other":1,"mcpServers":{"test":{"command":"ok"}}}"#, EXE, claude)
-                .unwrap().unwrap();
+            let saved = json_client(
+                r#"{"other":1,"mcpServers":{"test":{"command":"ok"}}}"#,
+                EXE,
+                claude,
+            )
+            .unwrap()
+            .unwrap();
             let doc: Value = serde_json::from_str(&saved).unwrap();
             assert_eq!(doc["other"], 1);
             assert_eq!(doc["mcpServers"]["test"]["command"], "ok");

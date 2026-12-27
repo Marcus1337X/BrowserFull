@@ -756,9 +756,21 @@ fn handle_request(
 pub(crate) fn removed_command(command: &str) -> bool {
     matches!(
         command,
-        "plugin" | "plugins" | "dashboard" | "skills" | "pip" | "stream" | "chat"
-            | "install" | "upgrade" | "doctor" | "profiles" | "connect"
-            | "inspect" | "removeinitscript" | "state"
+        "plugin"
+            | "plugins"
+            | "dashboard"
+            | "skills"
+            | "pip"
+            | "stream"
+            | "chat"
+            | "install"
+            | "upgrade"
+            | "doctor"
+            | "profiles"
+            | "connect"
+            | "inspect"
+            | "removeinitscript"
+            | "state"
     )
 }
 
@@ -820,19 +832,29 @@ pub(crate) fn lite_tool_allowed(name: &str) -> bool {
 }
 
 const LITE_DISABLED_ARGS: &[&str] = &[
-    "namespace", "restore", "restoreSave", "restoreCheckUrl", "restoreCheckText",
-    "restoreCheckFn", "extraArgs", "capture",
+    "namespace",
+    "restore",
+    "restoreSave",
+    "restoreCheckUrl",
+    "restoreCheckText",
+    "restoreCheckFn",
+    "extraArgs",
+    "capture",
 ];
 
 pub(crate) fn check_lite_call(name: &str, args: &Value) -> Result<(), &'static str> {
-    if name == "browserlite" && matches!(
-        args["action"].as_str(),
-        Some("import" | "export" | "kernel_import" | "kernel_remove" | "seed_generate")
-    ) {
+    if name == "browserlite"
+        && matches!(
+            args["action"].as_str(),
+            Some("import" | "export" | "kernel_import" | "kernel_remove" | "seed_generate")
+        )
+    {
         return Err("BrowserLite 已移除此操作");
     }
     if name == "browserlite_debug"
-        && !args["method"].as_str().is_some_and(crate::lite::debug::supports)
+        && !args["method"]
+            .as_str()
+            .is_some_and(crate::lite::debug::supports)
     {
         return Err("不支持此调试方法");
     }
@@ -846,7 +868,9 @@ pub(crate) fn check_lite_call(name: &str, args: &Value) -> Result<(), &'static s
         return Err("请通过 browserlite 的 log、flow_save 和 replay 管理流程");
     }
     if name.starts_with("agent_browser_")
-        && LITE_DISABLED_ARGS.iter().any(|key| args.get(*key).is_some())
+        && LITE_DISABLED_ARGS
+            .iter()
+            .any(|key| args.get(*key).is_some())
     {
         return Err("请使用独立环境管理启动参数与登录状态");
     }
@@ -995,7 +1019,11 @@ fn tool_profile_summaries() -> Vec<Value> {
             lite_groups::prepare(&mut visible);
             visible.len() + 2
         } else if lite {
-            profile.tools().iter().filter(|n| lite_tool_allowed(n)).count()
+            profile
+                .tools()
+                .iter()
+                .filter(|n| lite_tool_allowed(n))
+                .count()
         } else if *profile == ToolProfile::All {
             tools().len()
         } else {
@@ -6327,7 +6355,10 @@ mod tests {
     fn lite_tools_match_direct_and_batch_dispatch() {
         for tool in tools() {
             let name = tool["name"].as_str().unwrap();
-            assert_eq!(lite_tool_allowed(name), check_lite_call(name, &json!({})).is_ok());
+            assert_eq!(
+                lite_tool_allowed(name),
+                check_lite_call(name, &json!({})).is_ok()
+            );
         }
         for name in ["set_headers", "react_tree", "webmcp_list", "cookies_get"] {
             assert!(lite_tool_allowed(&format!("agent_browser_{name}")));

@@ -495,7 +495,14 @@ async fn handle_ws_client(
     if preview {
         // Keep snapshots outside the dashboard count: registering a viewer
         // there would enable continuous Page.startScreencast and remote input.
-        super::preview::serve(ws_stream, client_slot, cdp_session_id, idle_activity, shutdown_rx).await;
+        super::preview::serve(
+            ws_stream,
+            client_slot,
+            cdp_session_id,
+            idle_activity,
+            shutdown_rx,
+        )
+        .await;
         return;
     }
 

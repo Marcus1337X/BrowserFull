@@ -36,9 +36,10 @@ impl Slot {
                 [entry["id"].as_i64()],
             )?;
         }
-        if creating && tx.query_row("SELECT count(*) FROM env WHERE cfg IS NOT NULL", [], |r| {
-            r.get::<_, usize>(0)
-        })? >= 10
+        if creating
+            && tx.query_row("SELECT count(*) FROM env WHERE cfg IS NOT NULL", [], |r| {
+                r.get::<_, usize>(0)
+            })? >= 10
         {
             return Err("最多 10 个环境".into());
         }
@@ -47,7 +48,11 @@ impl Slot {
         }
         let id = loop {
             let candidate = i64::from(100000 + number() % 900000);
-            if !tx.query_row("SELECT EXISTS(SELECT 1 FROM env WHERE id=?)", [candidate], |r| r.get::<_, bool>(0))? {
+            if !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM env WHERE id=?)",
+                [candidate],
+                |r| r.get::<_, bool>(0),
+            )? {
                 break candidate;
             }
         };
