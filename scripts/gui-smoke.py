@@ -371,8 +371,35 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         print("Empty start and create passed")
         click(80, row, True)
         click(122, row + 22)
-        click(mid + 176, height/2 + 25)
-        click(mid + 165, height/2 + 119)
+        with sqlite3.connect(db) as conn:
+            has_mapping = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='virtual_origins'"
+            ).fetchone()
+        if os.environ.get("PREVIEW_SAMPLE") != "prior" or has_mapping:
+            assert has_mapping, "Missing virtual origin schema"
+            click(mid + 176, height/2 - 45)
+            click(mid, height/2 + 5)
+            for key in "EXAMPLE":
+                assert user.PostMessageW(hwnd, 0x100, ord(key), 1)
+                assert user.PostMessageW(hwnd, 0x101, ord(key), 0xC0000001)
+            time.sleep(.3)
+            click(mid + 150, height/2 + 105)
+
+            def port_assigned():
+                with sqlite3.connect(db) as conn:
+                    return conn.execute(
+                        "SELECT 1 FROM virtual_origins JOIN virtual_entry USING(env,origin) "
+                        "WHERE env=? AND origin='https://example' AND port BETWEEN 52000 AND 60999",
+                        (ident,),
+                    ).fetchone()
+
+            wait(port_assigned)
+            time.sleep(.5)
+            click(mid + 165, height/2 + 194)
+        else:
+            # Optional comparison build predating the taller mapping form.
+            click(mid + 176, height/2 + 25)
+            click(mid + 165, height/2 + 119)
         wait(lambda: envs()[0][1]["seed"] != env["seed"])
         assert envs()[0][0] == ident
         with sqlite3.connect(db) as conn:
