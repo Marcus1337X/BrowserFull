@@ -275,13 +275,20 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         assert not call("agent_browser_open", session=session, url=alias).get("isError")
         assert "roundtrip=1" in next(h.get("Cookie", "") for p, h, _ in reversed(observed)
                                      if p == "/final")
-        form = call("agent_browser_eval", session=session,
-                    script="document.querySelector('#submit').submit(); true")
-        assert not form.get("isError"), form
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and not any(path == "/echo" for path, _, _ in observed):
-            time.sleep(.1)
+        form = call("agent_browser_eval", session=session, script="""(async () => {
+            const f = document.querySelector('#submit');
+            const r = await fetch(f.action, {method:'POST', body:new URLSearchParams(new FormData(f))});
+            return (await r.json()).next;
+        })()""")
+        assert not form.get("isError") and second_alias.replace("/next", "/body-next") in str(form), form
         assert any(path == "/echo" for path, _, _ in observed), observed
+        # Wait for the recorder to drain the loadingFinished event after the page consumed the response.
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            records = json_text(call("browserlite", action="bodies", id=int(session), url="/echo"))
+            if any(row["kind"] == "response" and row["complete"] for row in records["entries"]):
+                break
+            time.sleep(.2)
 
         stopped_har = call("agent_browser_network_har_stop", session=session, path=str(har))
         assert not stopped_har.get("isError"), stopped_har
