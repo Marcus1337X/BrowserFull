@@ -2,6 +2,10 @@ name: MCP desktop probes
 on:
   workflow_dispatch:
     inputs:
+      mapping_only:
+        description: Verify virtual origins, cookies, capture and exports in an isolated profile
+        type: boolean
+        default: false
       build:
         description: Windows x64 build run ID
         required: true
@@ -37,6 +41,7 @@ jobs:
       - shell: pwsh
         env:
           PYTHONUTF8: '1'
+          MAPPING_ONLY: ${{ inputs.mapping_only }}
           ALL_TOOLS: ${{ inputs.all_tools }}
           NETWORK_ONLY: ${{ inputs.network_only }}
           EXTENDED_NETWORK: ${{ inputs.extended_network }}
@@ -45,6 +50,10 @@ jobs:
           if ((Get-FileHash $p).Hash -ne ((Get-Content "$p.sha256").Split(' ')[0])) {throw 'Invalid package'}
           Expand-Archive $p -DestinationPath 'dist/lab'
           Get-FileHash dist/lab/BrowserLite.exe | Format-List Hash
+          if ($env:MAPPING_ONLY -eq 'true') {
+            python -u scripts/mapping-smoke.py 'dist/lab/BrowserLite.exe'
+            exit $LASTEXITCODE
+          }
           if ($env:NETWORK_ONLY -ne 'true') {
             npm install --prefix dist/lab --no-save --ignore-scripts --no-audit --no-fund react@18.3.1 react-dom@18.3.1
             if ($LASTEXITCODE) { throw 'Failed to prepare React test page' }
