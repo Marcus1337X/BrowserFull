@@ -29,12 +29,14 @@ pub fn record(c: &Connection, id: i64, session: &str, event: &CdpEvent) -> Resul
     };
     // The capture loop still needs the original headers and byte counts. Only
     // persist the event copy after registering newly observed origins.
-    let tx = if mapping::enabled(c,id)? {
-        let tx=rusqlite::Transaction::new_unchecked(c,rusqlite::TransactionBehavior::Immediate)?;
-        mapping::outbound(&tx,id,&mut details)?;
+    let tx = if mapping::enabled(c, id)? {
+        let tx = rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate)?;
+        mapping::outbound(&tx, id, &mut details)?;
         Some(tx)
-    } else {None};
-    let p=&details;
+    } else {
+        None
+    };
+    let p = &details;
     c.execute(
         "INSERT INTO events(env,task,session,tab,request,event,url,method,resource,status,details)
     VALUES(?1,(SELECT name FROM tasks WHERE env=?1),?2,?3,?4,?5,?6,?7,?8,?9,?10)",
@@ -54,7 +56,9 @@ pub fn record(c: &Connection, id: i64, session: &str, event: &CdpEvent) -> Resul
             details.to_string()
         ],
     )?;
-    if let Some(tx)=tx{tx.commit()?}
+    if let Some(tx) = tx {
+        tx.commit()?
+    }
     Ok(())
 }
 pub fn tool(c: &Connection, id: i64, name: &str, args: &Value, result: &Value) -> Result<()> {
@@ -78,7 +82,7 @@ fn export_body(c: &Connection, dir: &Path, id: i64, seq: i64, formatted: bool) -
         if formatted { "json" } else { "bin" }
     ));
     let mapped = mapping::enabled(c, id)?;
-    let transformed = capture::mapped_body(c,id,&src,&meta,mapped,complete)?;
+    let transformed = capture::mapped_body(c, id, &src, &meta, mapped, complete)?;
     let output = if formatted {
         let value: Value = match transformed.as_deref() {
             Some(bytes) => serde_json::from_slice(bytes)?,

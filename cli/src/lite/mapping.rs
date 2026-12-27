@@ -3,7 +3,7 @@ use rusqlite::TransactionBehavior;
 use std::{collections::HashSet, io::ErrorKind, net::TcpListener};
 use url::Url;
 mod transform;
-pub(super) use transform::{body, outbound, mime_type, structured_mime};
+pub(super) use transform::{body, mime_type, outbound, structured_mime};
 
 pub(super) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS virtual_enabled(env INTEGER PRIMARY KEY);
