@@ -95,7 +95,7 @@ async fn receive(id: &str, tx: &watch::Sender<Frame>) -> Result<()> {
     loop {
         ws.send(Message::Text(request.into())).await?;
         let Some(Ok(Message::Text(text))) = timeout(Duration::from_secs(6), ws.next()).await? else {
-            break;
+            return Ok(());
         };
         if text.is_empty() {
             previous.clear();
