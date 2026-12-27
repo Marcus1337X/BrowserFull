@@ -299,71 +299,6 @@ pub(super) fn body_is_text(meta: &Value) -> bool {
         || content_type == "application/x-www-form-urlencoded"
 }
 
-#[cfg(test)]
-mod mapping_tests {
-    use super::*;
-
-    #[test]
-    fn mapped_body_paginates_and_hashes_transformed_bytes() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        let c = db(root.path())?;
-        register(&c, &json!({"name":"test"}), Some(123456))?;
-        let alias = mapping::assign(&mut db(root.path())?, 123456, "https://example.test")?;
-        mapping::set_enabled(&c, 123456, true)?;
-
-        let dir = root.path().join("bodies");
-        fs::create_dir(&dir)?;
-        let event = CdpEvent {
-            method: "Network.responseReceived".into(),
-            session_id: Some("tab".into()),
-            params: json!({"requestId":"mapped"}),
-        };
-        let meta = json!({
-            "url":"https://example.test/api",
-            "headers":{"Content-Type":"application/json; charset=utf-8"}
-        });
-        let source = br#"{"next":"https://example.test/path?q=1","name":"ok"}"#;
-        let mut body = Body::open(&c, &dir, 123456, &event, "response", &meta)?;
-        body.expected = source.len() as u64;
-        body.progress.append(&mut body.file, source)?;
-        let seq = body.seq;
-        body.finish(&c, None)?;
-
-        let mut bytes = Vec::new();
-        let mut offset = 0;
-        let mut expected = None;
-        loop {
-            let page = query(
-                &c,
-                root.path(),
-                123456,
-                &json!({"action":"body","seq":seq,"offset":offset,"limit":9}),
-            )?;
-            assert_eq!(
-                page["meta"]["url"],
-                "http://127.0.0.1:".to_owned() + &alias.rsplit(':').next().unwrap() + "/api"
-            );
-            assert_eq!(
-                page["sha256"],
-                expected.get_or_insert_with(|| page["sha256"].clone())
-            );
-            bytes.extend(STANDARD.decode(page["base64"].as_str().unwrap())?);
-            let Some(next) = page["next"].as_u64() else {
-                assert_eq!(page["bytes"], bytes.len());
-                break;
-            };
-            offset = next;
-        }
-        assert!(String::from_utf8_lossy(&bytes).contains(&alias));
-        assert!(!String::from_utf8_lossy(&bytes).contains("example.test"));
-        assert_eq!(
-            hex::encode(Sha256::digest(&bytes)),
-            expected.unwrap().as_str().unwrap()
-        );
-        Ok(())
-    }
-}
-
 fn content_length(headers: &Value) -> Option<u64> {
     headers
         .as_object()
@@ -925,6 +860,71 @@ mod tests {
             assert_eq!(bytes, [0, 1, 255, 3, 4]);
             assert!(query(&c, root, 654321, &json!({"action":"body","seq":seq})).is_err());
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod mapping_tests {
+    use super::*;
+
+    #[test]
+    fn mapped_body_paginates_and_hashes_transformed_bytes() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut c = db(root.path())?;
+        register(&c, &json!({"name":"test"}), Some(123456))?;
+        let alias = mapping::assign(&mut c, 123456, "https://example.test")?;
+        mapping::set_enabled(&c, 123456, true)?;
+
+        let dir = root.path().join("bodies");
+        fs::create_dir(&dir)?;
+        let event = CdpEvent {
+            method: "Network.responseReceived".into(),
+            session_id: Some("tab".into()),
+            params: json!({"requestId":"mapped"}),
+        };
+        let meta = json!({
+            "url":"https://example.test/api",
+            "headers":{"Content-Type":"application/json; charset=utf-8"}
+        });
+        let source = br#"{"next":"https://example.test/path?q=1","name":"ok"}"#;
+        let mut body = Body::open(&c, &dir, 123456, &event, "response", &meta)?;
+        body.expected = source.len() as u64;
+        body.progress.append(&mut body.file, source)?;
+        let seq = body.seq;
+        body.finish(&c, None)?;
+
+        let mut bytes = Vec::new();
+        let mut offset = 0;
+        let mut digest = None;
+        let expected_url = format!("{alias}/api");
+        loop {
+            let page = query(
+                &c,
+                root.path(),
+                123456,
+                &json!({"action":"body","seq":seq,"offset":offset,"limit":9}),
+            )?;
+            assert_eq!(page["meta"]["url"], expected_url);
+            let hash = page["sha256"].as_str().unwrap();
+            if let Some(digest) = &digest {
+                assert_eq!(hash, digest);
+            } else {
+                digest = Some(hash.to_owned());
+            }
+            bytes.extend(STANDARD.decode(page["base64"].as_str().unwrap())?);
+            let Some(next) = page["next"].as_u64() else {
+                assert_eq!(page["bytes"], bytes.len());
+                break;
+            };
+            offset = next;
+        }
+        assert!(String::from_utf8_lossy(&bytes).contains(&alias));
+        assert!(!String::from_utf8_lossy(&bytes).contains("example.test"));
+        assert_eq!(
+            hex::encode(Sha256::digest(&bytes)),
+            digest.unwrap()
+        );
         Ok(())
     }
 }

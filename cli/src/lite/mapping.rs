@@ -238,7 +238,7 @@ pub(crate) fn restore_cookie_file(
                 "partitionKey",
                 "expires",
             ] {
-                if !source[key].is_null() && !(key == "expires" && source["session"] == true) {
+                if !(source[key].is_null() || key == "expires" && source["session"] == true) {
                     cookie[key] = source[key].clone();
                 }
             }

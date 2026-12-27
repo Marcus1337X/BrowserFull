@@ -57,7 +57,8 @@ pub fn tool(c: &Connection, id: i64, name: &str, args: &Value, result: &Value) -
 }
 
 fn export_body(c: &Connection, dir: &Path, id: i64, seq: i64, formatted: bool) -> Result<Value> {
-    let (file, len, sha, complete, meta): (String, u64, Option<String>, bool, String) = c
+    type Record=(String,u64,Option<String>,bool,String);
+    let (file, len, sha, complete, meta): Record = c
         .query_row(
             "SELECT file,bytes,sha256,complete,meta FROM bodies WHERE env=? AND seq=?",
             params![id, seq],
@@ -81,29 +82,23 @@ fn export_body(c: &Connection, dir: &Path, id: i64, seq: i64, formatted: bool) -
     } else {
         None
     };
-    let mut output = None;
-    if formatted {
+    let output = if formatted {
         let value: Value = match transformed.as_deref() {
             Some(bytes) => serde_json::from_slice(bytes)?,
             None => serde_json::from_reader(std::io::BufReader::new(fs::File::open(&src)?))?,
         };
-        let bytes = serde_json::to_vec_pretty(&value)?;
-        fs::write(&path, &bytes)?;
-        output = Some(bytes);
+        Some(serde_json::to_vec_pretty(&value)?)
     } else {
-        if let Some(bytes) = transformed.as_deref() {
-            fs::write(&path, bytes)?;
-            output = Some(bytes.to_vec());
-        } else {
-            fs::copy(src, &path)?;
-        }
-    }
+        transformed
+    };
     let (len, sha) = if let Some(bytes) = output {
+        fs::write(&path,&bytes)?;
         (
             bytes.len() as u64,
             Some(hex::encode(sha2::Sha256::digest(bytes))),
         )
     } else {
+        fs::copy(src, &path)?;
         (len, sha)
     };
     Ok(json!({"path":path,"sourceBytes":len,"sha256":sha,"complete":complete}))

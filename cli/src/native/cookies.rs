@@ -43,10 +43,7 @@ pub async fn get_cookies(
     urls: Option<Vec<String>>,
 ) -> Result<Vec<Cookie>, String> {
     let values = get_cookie_values(client, session_id, urls).await?;
-    Ok(values
-        .into_iter()
-        .filter_map(|value| serde_json::from_value(value).ok())
-        .collect())
+    Ok(serde_json::from_value(Value::Array(values)).unwrap_or_default())
 }
 
 /// Returns the browser's cookie objects unchanged so callers that expose cookie
@@ -76,25 +73,6 @@ fn cookie_values(result: &Value) -> Vec<Value> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cookie_values_preserve_browser_metadata() {
-        let cookie = json!({
-            "name":"sid", "value":"x", "domain":"example.test", "path":"/",
-            "hostOnly":true, "httpOnly":true, "secure":true, "sameSite":"None",
-            "partitionKey":{"topLevelSite":"https://shop.test"},
-            "partitionKeyOpaque":false
-        });
-        assert_eq!(
-            cookie_values(&json!({"cookies":[cookie.clone()]})),
-            vec![cookie]
-        );
-    }
 }
 
 pub async fn set_cookies(
@@ -135,4 +113,20 @@ pub async fn clear_cookies(client: &CdpClient, session_id: &str) -> Result<(), S
         .send_command_no_params("Network.clearBrowserCookies", Some(session_id))
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cookie_values_preserve_browser_metadata() {
+        let cookie=json!({
+            "name":"sid", "value":"x", "domain":"example.test", "path":"/",
+            "hostOnly":true, "httpOnly":true, "secure":true, "sameSite":"None",
+            "partitionKey":{"topLevelSite":"https://shop.test"},
+            "partitionKeyOpaque":false
+        });
+        assert_eq!(cookie_values(&json!({"cookies":[cookie.clone()]})),vec![cookie]);
+    }
 }
