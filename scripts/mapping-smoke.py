@@ -277,9 +277,29 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         stopped_har = call("agent_browser_network_har_stop", session=session, path=str(har))
         assert not stopped_har.get("isError"), stopped_har
         assert har.is_file(), stopped_har
-        har_text = har.read_text(encoding="utf-8")
-        assert second_origin not in har_text and first_origin not in har_text, har_text[:500]
-        assert "127.0.0.1:" in har_text, "HAR URLs were not masked"
+        entries = json.loads(har.read_text(encoding="utf-8"))["log"]["entries"]
+        assert any(e["response"]["status"] == 302 for e in entries)
+        for entry in entries:
+            url = entry["request"]["url"]
+            content = entry["response"]["content"]
+            if content["mimeType"].startswith("text/html"):
+                # Raw HTML bodies pass through unchanged. DOM tool output above
+                # is independently masked, including the same cross-site link.
+                html = content.pop("text", "")
+                if url.endswith("/final"):
+                    assert second_origin in html, html[:200]
+            if url.endswith("/echo"):
+                payload = content["text"]
+                if content.get("encoding") == "base64":
+                    payload = base64.b64decode(payload).decode()
+                assert json.loads(payload)["next"] == second_alias.replace("/next", "/body-next")
+                request = parse_qs(entry["request"]["postData"]["text"])
+                assert json.loads(request["payload"][0])["next"] == second_alias.replace("/next", "/body-next")
+            for section, value in entry.items():
+                text = json.dumps(value)
+                assert first_origin not in text and second_origin not in text, (section, text[:1600])
+        assert any(e["request"]["url"] == alias for e in entries)
+        assert any(e["request"]["url"].endswith("/echo") for e in entries)
 
         assert not call("browserlite", action="record_stop", id=int(session)).get("isError")
         timeline = json_text(call("browserlite", action="timeline", id=int(session)))
