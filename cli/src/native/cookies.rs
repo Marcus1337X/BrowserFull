@@ -42,6 +42,20 @@ pub async fn get_cookies(
     session_id: &str,
     urls: Option<Vec<String>>,
 ) -> Result<Vec<Cookie>, String> {
+    let values = get_cookie_values(client, session_id, urls).await?;
+    Ok(values
+        .into_iter()
+        .filter_map(|value| serde_json::from_value(value).ok())
+        .collect())
+}
+
+/// Returns the browser's cookie objects unchanged so callers that expose cookie
+/// metadata retain partition keys and any host-only information in the domain.
+pub async fn get_cookie_values(
+    client: &CdpClient,
+    session_id: &str,
+    urls: Option<Vec<String>>,
+) -> Result<Vec<Value>, String> {
     let params = match urls {
         Some(ref u) if !u.is_empty() => json!({ "urls": u }),
         _ => json!({}),
@@ -51,12 +65,33 @@ pub async fn get_cookies(
         .send_command("Network.getCookies", Some(params), Some(session_id))
         .await?;
 
-    let cookies: Vec<Cookie> = result
-        .get("cookies")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
+    let cookies = cookie_values(&result);
 
     Ok(cookies)
+}
+
+fn cookie_values(result: &Value) -> Vec<Value> {
+    result
+        .get("cookies")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cookie_values_preserve_browser_metadata() {
+        let cookie=json!({
+            "name":"sid", "value":"x", "domain":"example.test", "path":"/",
+            "hostOnly":true, "httpOnly":true, "secure":true, "sameSite":"None",
+            "partitionKey":{"topLevelSite":"https://shop.test"},
+            "partitionKeyOpaque":false
+        });
+        assert_eq!(cookie_values(&json!({"cookies":[cookie.clone()]})),vec![cookie]);
+    }
 }
 
 pub async fn set_cookies(

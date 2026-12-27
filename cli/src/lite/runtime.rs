@@ -236,7 +236,16 @@ fn invoke_inner(
     let id;
     let mut logged_args = None;
     let result = if name == "browserlite" {
-        let mut data = manage(&tx, &root(), a, verified.as_ref())?;
+        let mut query;
+        let input=if a["action"]=="bodies" && a["url"].is_string(){
+            let (env,_)=select(&tx,a)?.ok_or("环境不存在")?;
+            query=a.clone();
+            if mapping::enabled(&tx,env)? {
+                mapping::inbound(&tx,env,&mut query)?;
+            }
+            &query
+        }else{a};
+        let mut data = manage(&tx, &root(), input, verified.as_ref())?;
         if matches!(a["action"].as_str(), Some("bodies" | "log" | "flows")) {
             let (env, _) = select(&tx, a)?.ok_or("环境不存在")?;
             if mapping::enabled(&tx, env)? {

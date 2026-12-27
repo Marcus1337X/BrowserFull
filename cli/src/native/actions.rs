@@ -13155,7 +13155,7 @@ async fn handle_cookies_get(cmd: &Value, state: &DaemonState) -> Result<Value, S
             .collect()
     });
 
-    let cookies_list = cookies::get_cookies(&mgr.client, &session_id, urls).await?;
+    let cookies_list = cookies::get_cookie_values(&mgr.client, &session_id, urls).await?;
     Ok(json!({ "cookies": cookies_list }))
 }
 
@@ -18409,7 +18409,8 @@ pub(crate) async fn handle_har_stop(cmd: &Value, state: &mut DaemonState) -> Res
     if let Some(browser) = browser {
         log["browser"] = browser;
     }
-    let har = json!({ "log": log });
+    let mut har = json!({ "log": log });
+    crate::lite::map_har(&mut har)?;
 
     let har_str = serde_json::to_string_pretty(&har)
         .map_err(|e| format!("Failed to serialize HAR: {}", e))?;

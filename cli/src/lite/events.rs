@@ -1,6 +1,7 @@
 use super::*;
 use crate::native::cdp::types::CdpEvent;
 use std::io::{BufWriter, Write};
+use sha2::Digest;
 
 pub const SCHEMA:&str="
 CREATE TABLE IF NOT EXISTS tasks(env INTEGER PRIMARY KEY, name TEXT);
@@ -56,25 +57,54 @@ pub fn tool(c: &Connection, id: i64, name: &str, args: &Value, result: &Value) -
 }
 
 fn export_body(c: &Connection, dir: &Path, id: i64, seq: i64, formatted: bool) -> Result<Value> {
-    let (file, len, sha, complete): (String, u64, Option<String>, bool) = c.query_row(
-        "SELECT file,bytes,sha256,complete FROM bodies WHERE env=? AND seq=?",
+    let (file, len, sha, complete, meta): (String, u64, Option<String>, bool, String) = c.query_row(
+        "SELECT file,bytes,sha256,complete,meta FROM bodies WHERE env=? AND seq=?",
         params![id, seq],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
     )?;
     let src = dir.join("bodies").join(file);
+    let meta: Value = serde_json::from_str(&meta)?;
     let path = dir.join("exports").join(format!(
         "{}.{}",
         uuid::Uuid::new_v4(),
         if formatted { "json" } else { "bin" }
     ));
-    if formatted {
-        let value: Value = serde_json::from_reader(std::io::BufReader::new(fs::File::open(src)?))?;
-        let mut out = BufWriter::new(fs::File::create_new(&path)?);
-        serde_json::to_writer_pretty(&mut out, &value)?;
-        out.flush()?;
-    } else {
-        fs::copy(src, &path)?;
+    let mapped = mapping::enabled(c, id)?;
+    let transformable = capture::body_is_text(&meta);
+    if mapped && transformable && !complete {
+        return Err("无法安全转换不完整的正文".into());
     }
+    let transformed = if mapped && transformable {
+        let source = fs::read(&src)?;
+        mapping::body(c, id, &meta, &source)?
+    } else {
+        None
+    };
+    let mut output = None;
+    if formatted {
+        let value: Value = match transformed.as_deref() {
+            Some(bytes) => serde_json::from_slice(bytes)?,
+            None => serde_json::from_reader(std::io::BufReader::new(fs::File::open(&src)?))?,
+        };
+        let bytes = serde_json::to_vec_pretty(&value)?;
+        fs::write(&path, &bytes)?;
+        output = Some(bytes);
+    } else {
+        if let Some(bytes) = transformed.as_deref() {
+            fs::write(&path, bytes)?;
+            output = Some(bytes.to_vec());
+        } else {
+            fs::copy(src, &path)?;
+        }
+    }
+    let (len, sha) = if let Some(bytes) = output {
+        (
+            bytes.len() as u64,
+            Some(hex::encode(sha2::Sha256::digest(bytes))),
+        )
+    } else {
+        (len,sha)
+    };
     Ok(json!({"path":path,"sourceBytes":len,"sha256":sha,"complete":complete}))
 }
 

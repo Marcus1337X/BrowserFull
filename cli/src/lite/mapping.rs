@@ -2,9 +2,15 @@ use super::*;
 use rusqlite::TransactionBehavior;
 use std::{collections::HashSet, io::ErrorKind, net::TcpListener};
 use url::Url;
+mod transform;
+pub(super) use transform::{body,outbound};
 
 pub(super) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS virtual_enabled(env INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS virtual_domains(
+    env INTEGER NOT NULL, domain TEXT NOT NULL, alias TEXT NOT NULL,
+    PRIMARY KEY(env, domain), UNIQUE(env, alias)
+);
 CREATE TABLE IF NOT EXISTS virtual_origins(
     env INTEGER NOT NULL,
     origin TEXT NOT NULL,
@@ -17,6 +23,7 @@ CREATE TABLE IF NOT EXISTS virtual_entry(
 );";
 
 pub(super) fn inherit(c: &Connection, source: i64, target: i64) -> Result<()> {
+    c.execute("INSERT INTO virtual_domains SELECT ?,domain,alias FROM virtual_domains WHERE env=?",params![target,source])?;
     c.execute(
         "INSERT INTO virtual_enabled SELECT ? FROM virtual_enabled WHERE env=?",
         params![target, source],
@@ -98,9 +105,10 @@ fn allocate(c: &Connection, id: i64, origin: &str) -> Result<u16> {
     {
         return Ok(port);
     }
-    let mut query = c.prepare("SELECT port FROM virtual_origins WHERE env=?")?;
+    // Avoid reusing an identifier from another profile for a different origin.
+    let mut query = c.prepare("SELECT DISTINCT port FROM virtual_origins")?;
     let used = query
-        .query_map([id], |r| r.get(0))?
+        .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<HashSet<u16>>>()?;
     let port = choose_port(&used, (number() % 9000) as u16)?;
     c.execute(
@@ -123,8 +131,7 @@ fn preview(origin: &str, port: u16, suffix: &str) -> String {
     format!("{scheme}://127.0.0.1:{port}{suffix}")
 }
 
-// Only typed address fields may initiate navigation. Never substitute text in
-// executable scripts, selectors, file names, or the allowlist itself.
+// Lookup is scoped to the selected environment, even for copied profiles.
 fn restore(c: &Connection, id: i64, raw: &str) -> Result<Option<String>> {
     if !raw.contains("127.0.0.1") {
         return Ok(None);
@@ -141,6 +148,14 @@ fn restore(c: &Connection, id: i64, raw: &str) -> Result<Option<String>> {
     if !(52000..=60999).contains(&port) {
         return Ok(None);
     }
+    let origin=resolve_port(c,id,port)?;
+    if !scheme.eq_ignore_ascii_case(virtual_scheme(&origin)) {
+        return Err("虚拟入口协议不匹配".into());
+    }
+    Ok(Some(format!("{origin}{}", &rest[end..])))
+}
+
+fn resolve_port(c:&Connection,id:i64,port:u16)->Result<String>{
     let origin: String = c
         .query_row(
             "SELECT origin FROM virtual_origins WHERE env=? AND port=?",
@@ -149,9 +164,6 @@ fn restore(c: &Connection, id: i64, raw: &str) -> Result<Option<String>> {
         )
         .optional()?
         .ok_or("虚拟入口不存在或不属于当前环境")?;
-    if !scheme.eq_ignore_ascii_case(virtual_scheme(&origin)) {
-        return Err("虚拟入口协议不匹配".into());
-    }
     let url = Url::parse(&origin).map_err(|_| "映射数据无效")?;
     if !matches!(url.scheme(), "http" | "https" | "ws" | "wss")
         || url.origin().ascii_serialization() != origin
@@ -159,7 +171,7 @@ fn restore(c: &Connection, id: i64, raw: &str) -> Result<Option<String>> {
     {
         return Err("映射数据无效".into());
     }
-    Ok(Some(format!("{origin}{}", &rest[end..])))
+    Ok(origin)
 }
 
 fn check_target(url: &str, domains: &str) -> Result<()> {
@@ -169,12 +181,13 @@ fn check_target(url: &str, domains: &str) -> Result<()> {
 }
 
 pub(super) fn inbound(c: &Connection, id: i64, args: &mut Value) -> Result<()> {
-    let Some(raw) = args["url"].as_str() else {
-        return Ok(());
-    };
-    let Some(url) = restore(c, id, raw)? else {
-        return Ok(());
-    };
+    let mut copy=args.clone();
+    transform::inbound(c,id,&mut copy,|real|authorize(args,real))?;
+    *args=copy;
+    Ok(())
+}
+
+fn authorize(args:&Value,url:&str)->Result<()>{
     // A loopback alias conveys no trust. Keep the browser's own policy intact.
     if let Some(allowed) = args["allowedDomains"].as_array() {
         let names = allowed
@@ -182,67 +195,63 @@ pub(super) fn inbound(c: &Connection, id: i64, args: &mut Value) -> Result<()> {
             .filter_map(Value::as_str)
             .collect::<Vec<_>>()
             .join(",");
-        check_target(&url, &names)?;
+        check_target(url, &names)?;
     }
     if let Some(names) = env::var_os("AGENT_BROWSER_ALLOWED_DOMAINS") {
-        check_target(&url, names.to_str().ok_or("域名白名单无效")?)?;
+        check_target(url, names.to_str().ok_or("域名白名单无效")?)?;
     } else if let Some(names) = crate::flags::load_config(&[])?.allowed_domains {
-        check_target(&url, &names.join(","))?;
+        check_target(url, &names.join(","))?;
     }
-    args["url"] = Value::String(url);
     Ok(())
 }
 
-// Match the origin only, preserving original path/query bytes and JSON escaping.
-fn mask_text(c: &Connection, id: i64, s: &str) -> Result<String> {
-    static ORIGIN: std::sync::LazyLock<regex_lite::Regex> = std::sync::LazyLock::new(|| {
-        regex_lite::Regex::new(r#"(?i)\b(?:https?|wss?):(?://|\\/\\/)(?:\[[0-9a-f:.]+\]|[a-z0-9_.%\x80-\x{10ffff}-]+)(?::[0-9]+)?"#).unwrap()
-    });
-    let mut out = String::with_capacity(s.len());
-    let mut pos = 0;
-    for m in ORIGIN.find_iter(s) {
-        let escaped = m.as_str().contains('\\');
-        let address = m.as_str().replace("\\/", "/");
-        let Ok(url) = Url::parse(&address) else {
-            continue;
-        };
-        if url.host_str() == Some("127.0.0.1") {
-            continue;
-        }
-        if s[m.end()..].starts_with('@') {
-            return Err("不支持含登录信息的地址".into());
-        }
-        let origin = url.origin().ascii_serialization();
-        let port = allocate(c, id, &origin)?;
-        out.push_str(&s[pos..m.start()]);
-        let mapped = preview(&origin, port, "");
-        if escaped {
-            out.push_str(&mapped.replace('/', "\\/"))
-        } else {
-            out.push_str(&mapped)
-        }
-        pos = m.end();
-    }
-    out.push_str(&s[pos..]);
-    Ok(out)
+// HAR is an export copy. Transform it before the first byte reaches the destination.
+pub(crate) fn map_har(har:&mut Value)->std::result::Result<(),String> {
+    with_active_mapping(|c,id|outbound(c,id,har))
 }
 
-pub(super) fn outbound(c: &Connection, id: i64, value: &mut Value) -> Result<()> {
-    match value {
-        Value::String(s) if s.contains("://") || s.contains(r":\/\/") => *s = mask_text(c, id, s)?,
-        Value::Array(items) => {
-            for item in items {
-                outbound(c, id, item)?
+// Cookie JSON files are read in the tool subprocess, after the normal
+// argument boundary. Restore only CDP CookieParam fields, never the value.
+pub(crate) fn restore_cookie_file(raw:&str,cookies:&mut [Value])->std::result::Result<(),String>{
+    if !raw.trim_start().starts_with('['){return Ok(())}
+    with_active_mapping(|c,id|{
+        let items:Vec<Value>=serde_json::from_str(raw)?;
+        for (cookie,source) in cookies.iter_mut().zip(items){
+            if source["partitionKeyOpaque"]==true{return Err("不能恢复不透明 Cookie 分区".into())}
+            for key in ["path","domain","url","secure","httpOnly","sameSite","partitionKey","expires"]{
+                if !source[key].is_null() && !(key=="expires" && source["session"]==true) {
+                    cookie[key]=source[key].clone();
+                }
+            }
+            inbound(c,id,cookie)?;
+            if let Some(domain)=cookie["domain"].as_str(){
+                let host=domain.trim_start_matches('.');
+                authorize(&Value::Null,&format!("https://{host}"))?;
+                if source["hostOnly"]==true || (source["hostOnly"].is_null() && !domain.starts_with('.')){
+                    let scheme=if cookie["secure"]==true{"https"}else{"http"};
+                    let target=format!("{scheme}://{host}/");
+                    if cookie["url"].is_null(){cookie["url"]=json!(target)}
+                    else if Url::parse(cookie["url"].as_str().ok_or("Cookie URL 无效")?)?.host_str()!=Some(host){return Err("Cookie 主机不匹配".into())}
+                    cookie.as_object_mut().unwrap().remove("domain");
+                }
             }
         }
-        Value::Object(map) => {
-            for v in map.values_mut() {
-                outbound(c, id, v)?
-            }
+        Ok(())
+    })
+}
+
+fn with_active_mapping(f:impl FnOnce(&Connection,i64)->Result<()>)->std::result::Result<(),String>{
+    let Some(env)=env::var_os("BROWSERLITE_ENV") else {return Ok(())};
+    let id=env.to_string_lossy().parse::<i64>().map_err(|_|"环境编号无效")?;
+    (||->Result<()>{
+        let mut c=db(&root())?;
+        let tx=c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if enabled(&tx,id)? {
+            f(&tx,id)?;
         }
-        _ => (),
-    }
-    Ok(())
+        tx.commit()?;
+        Ok(())
+    })().map_err(|e|e.to_string())
 }
 
 pub(super) fn assign(c: &mut Connection, id: i64, input: &str) -> Result<String> {
@@ -274,12 +283,70 @@ pub(super) fn entry(c: &Connection, id: i64) -> Result<(String, String)> {
             },
         )
         .optional()?;
+    if let Some((target,alias))=&row {
+        if restore(c,id,alias)?.as_ref()!=Some(target) {return Err("入口映射数据无效".into())}
+    }
     Ok(row.unwrap_or_default())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn headers_nested_forms_and_domain_cookies_round_trip() -> Result<()>{
+        let dir=tempfile::tempdir()?;
+        let c=db(dir.path())?;
+        let id=111111;
+        register(&c,&json!({}),Some(id))?;
+        let nested=r#"{ "a" : [null,true,1.00, "https:\/\/shop.example.test\/a%2F#b", "shop.example.test"] }"#;
+        let form=format!("data={}&empty=&t=a+b&v=2",urlencoding::encode(nested));
+        let original=json!({
+            "url":"https://shop.example.test/cart?a=1#ok",
+            "headers":{"Host":"shop.example.test","Origin":"null","Location":"//api.example.test/v1","Referer":"https://shop.example.test/%3A","Set-Cookie":"x=42; Domain=.example.test; HttpOnly; Secure; SameSite=None"},
+            "redirectURL":"../next?step=2",
+            "cookies":[{"domain":".example.test","path":"/","secure":true,"httpOnly":true,"sameSite":"None","partitionKey":{"topLevelSite":"https://shop.example.test","hasCrossSiteAncestor":true},"expires":2000000000},
+            {"domain":"shop.example.test","hostOnly":true}],
+            "postData":form,"nested":serde_json::to_string(&json!({"a":nested}))?,
+            "headersList":[{"name":"X-Test","value":"https://shop.example.test"}]
+        });
+        let mut mapped=original.clone();
+        outbound(&c,id,&mut mapped)?;
+        assert!(!mapped.to_string().contains("example.test"),"{mapped}");
+        assert_eq!(mapped["headers"]["Origin"],"null");
+        assert_eq!(mapped["redirectURL"],original["redirectURL"]);
+        assert_eq!(mapped["headers"]["Host"],mapped["url"].as_str().unwrap().split('/').nth(2).unwrap());
+        let parent=mapped["cookies"][0]["domain"].as_str().unwrap();
+        assert!(parent.starts_with('.') && mapped["cookies"][1]["domain"].as_str().unwrap().ends_with(parent));
+        assert!(inbound(&c,222222,&mut mapped.clone()).is_err());
+        inbound(&c,id,&mut mapped)?;
+        assert_eq!(mapped,original);
+        Ok(())
+    }
+
+    #[test]
+    fn har_binary_and_event_output_use_the_same_origins()->Result<()>{
+        use base64::{engine::general_purpose::STANDARD,Engine};
+        let dir=tempfile::tempdir()?;
+        let c=db(dir.path())?;
+        let id=111111;
+        register(&c,&json!({}),Some(id))?;
+        let source="http://api.example.org:8080/path";
+        let json=serde_json::to_vec(&json!({"link":source}))?;
+        let untouched=STANDARD.encode([0,255,0,12]);
+        let mut har=json!({"request":{"url":source,"headers":[{"name":"Host","value":"api.example.org:8080"}]},
+            "response":{"content":{"mimeType":"application/json","text":STANDARD.encode(&json),"encoding":"base64"},"status":301,"redirectURL":"//cdn.example.org/img"},
+            "picture":{"type":"image","mimeType":"image/png","data":untouched},"timings":{"wait":2.125}});
+        outbound(&c,id,&mut har)?;
+        let body=body(&c,id,&json!({"mimeType":"application/json"}),&json)?.unwrap();
+        assert_eq!(har["response"]["content"]["text"],STANDARD.encode(&body));
+        assert_eq!(serde_json::from_slice::<Value>(&body)?["link"],har["request"]["url"]);
+        assert_eq!(har["request"]["headers"][0]["value"],har["request"]["url"].as_str().unwrap().split('/').nth(2).unwrap());
+        assert_eq!(har["picture"]["data"],untouched);
+        assert_eq!(har["timings"]["wait"],2.125);
+        assert_eq!(har["response"]["status"],301);
+        Ok(())
+    }
 
     #[test]
     fn aliases_are_scoped_reversible_and_not_trusted_as_localhost() {

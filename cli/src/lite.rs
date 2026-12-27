@@ -313,6 +313,7 @@ fn manage(
             events::manage(c, dir, id, &json!({"action":"clear_records"}))?;
             for table in [
                 "virtual_origins",
+                "virtual_domains",
                 "virtual_entry",
                 "virtual_enabled",
                 "exit_info",
@@ -398,6 +399,7 @@ pub mod debug;
 mod events;
 pub mod locale;
 mod mapping;
+pub(crate) use mapping::{map_har, restore_cookie_file};
 mod monitor;
 mod provision;
 mod proxy;

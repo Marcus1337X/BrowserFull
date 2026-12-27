@@ -226,23 +226,140 @@ pub fn query(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
         params![id, seq],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
     )?;
-    let mut f = fs::File::open(dir.join("bodies").join(file))?;
-    let total = f.metadata()?.len();
+    let meta: Value = serde_json::from_str(&meta)?;
+    let mapped = mapping::enabled(c, id)?;
+    let transformable = body_is_text(&meta);
+    if mapped && transformable && !complete {
+        return Err("无法安全转换不完整的正文".into());
+    }
+    let body = if mapped && transformable {
+        let source = fs::read(dir.join("bodies").join(file))?;
+        mapping::body(c, id, &meta, &source)?
+    } else {
+        None
+    };
+    let total = if let Some(body) = &body {
+        body.len() as u64
+    } else {
+        fs::metadata(dir.join("bodies").join(file))?.len()
+    };
+    let hash = if let Some(body) = &body {
+        Some(hex::encode(Sha256::digest(body)))
+    } else {
+        hash
+    };
+    let mut meta = meta;
+    if mapped {
+        mapping::outbound(c, id, &mut meta)?;
+    }
     let offset = a["offset"].as_u64().unwrap_or_default();
     if offset > total {
         return Err("offset exceeds body length".into());
     }
-    f.seek(SeekFrom::Start(offset))?;
     let size = a["limit"]
         .as_u64()
         .unwrap_or(settings("previewBytes")? as u64)
         .clamp(1, 4 * 1024 * 1024);
-    let mut buf = vec![0; (total - offset).min(size) as usize];
-    f.read_exact(&mut buf)?;
+    let end = (offset + size.min(total - offset)) as usize;
+    let buf = if let Some(body) = &body {
+        body[offset as usize..end].to_vec()
+    } else {
+        let mut f = fs::File::open(dir.join("bodies").join(file))?;
+        f.seek(SeekFrom::Start(offset))?;
+        let mut buf = vec![0; (total - offset).min(size) as usize];
+        f.read_exact(&mut buf)?;
+        buf
+    };
     let next = offset + buf.len() as u64;
     Ok(
-        json!({"seq":seq,"meta":serde_json::from_str::<Value>(&meta)?,"bytes":total,"complete":complete,"error":error,"sha256":hash,"base64":STANDARD.encode(buf),"offset":offset,"next":(next<total).then_some(next)}),
+        json!({"seq":seq,"meta":meta,"bytes":total,"complete":complete,"error":error,"sha256":hash,"base64":STANDARD.encode(buf),"offset":offset,"next":(next<total).then_some(next)}),
     )
+}
+
+pub(super) fn body_is_text(meta: &Value) -> bool {
+    let content_type = meta["headers"]
+        .as_object()
+        .and_then(|headers| {
+            headers
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case("content-type"))
+                .and_then(|(_, value)| value.as_str())
+        })
+        .or_else(|| meta["mimeType"].as_str())
+        .unwrap_or_default()
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    content_type.is_empty()
+        || content_type.starts_with("text/")
+        || content_type == "application/json"
+        || content_type.ends_with("+json")
+        || content_type == "application/x-www-form-urlencoded"
+}
+
+#[cfg(test)]
+mod mapping_tests {
+    use super::*;
+
+    #[test]
+    fn mapped_body_paginates_and_hashes_transformed_bytes() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let c = db(root.path())?;
+        register(&c, &json!({"name":"test"}), Some(123456))?;
+        let alias = mapping::assign(
+            &mut db(root.path())?,
+            123456,
+            "https://example.test",
+        )?;
+        mapping::set_enabled(&c, 123456, true)?;
+
+        let dir = root.path().join("bodies");
+        fs::create_dir(&dir)?;
+        let event = CdpEvent {
+            method: "Network.responseReceived".into(),
+            session_id: Some("tab".into()),
+            params: json!({"requestId":"mapped"}),
+        };
+        let meta = json!({
+            "url":"https://example.test/api",
+            "headers":{"Content-Type":"application/json; charset=utf-8"}
+        });
+        let source = br#"{"next":"https://example.test/path?q=1","name":"ok"}"#;
+        let mut body = Body::open(&c, &dir, 123456, &event, "response", &meta)?;
+        body.expected = source.len() as u64;
+        body.progress.append(&mut body.file, source)?;
+        let seq = body.seq;
+        body.finish(&c, None)?;
+
+        let mut bytes = Vec::new();
+        let mut offset = 0;
+        let mut expected = None;
+        loop {
+            let page = query(
+                &c,
+                root.path(),
+                123456,
+                &json!({"action":"body","seq":seq,"offset":offset,"limit":9}),
+            )?;
+            assert_eq!(page["meta"]["url"], "http://127.0.0.1:".to_owned() + &alias.rsplit(':').next().unwrap() + "/api");
+            assert_eq!(page["sha256"], expected.get_or_insert_with(|| page["sha256"].clone()));
+            bytes.extend(STANDARD.decode(page["base64"].as_str().unwrap())?);
+            let Some(next) = page["next"].as_u64() else {
+                assert_eq!(page["bytes"], bytes.len());
+                break;
+            };
+            offset = next;
+        }
+        assert!(String::from_utf8_lossy(&bytes).contains(&alias));
+        assert!(!String::from_utf8_lossy(&bytes).contains("example.test"));
+        assert_eq!(
+            hex::encode(Sha256::digest(&bytes)),
+            expected.unwrap().as_str().unwrap()
+        );
+        Ok(())
+    }
 }
 
 fn content_length(headers: &Value) -> Option<u64> {
