@@ -395,6 +395,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
 
             wait(port_assigned)
             time.sleep(.5)
+            if os.environ.get("PREVIEW_SAMPLE") != "prior":
+                click(mid - 130, height/2 + 105)
             click(mid + 165, height/2 + 194)
         else:
             # Optional comparison build predating the taller mapping form.
@@ -409,6 +411,23 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         print("Right-click edit, seed refresh and stable ID passed")
         with subprocess.Popen([exe, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               encoding="utf8") as mcp:
+            if os.environ.get("PREVIEW_SAMPLE") != "prior":
+                with sqlite3.connect(db) as conn:
+                    port, = conn.execute(
+                        "SELECT port FROM virtual_origins JOIN virtual_enabled USING(env) WHERE env=?",
+                        (ident,),
+                    ).fetchone()
+                    conn.execute(
+                        "INSERT INTO events(env,event,url,details) VALUES(?,?,?,?)",
+                        (ident, "fixture", "https://example/a%2Fb", '{"link":"https://other.test/"}'),
+                    )
+                timeline = json.loads(call("timeline", id=ident, config={"event":"fixture"})["content"][0]["text"])
+                exported = json.loads(call("events_export", id=ident, config={"event":"fixture"})["content"][0]["text"])
+                entries = json.loads(Path(exported["file"]).read_text(encoding="utf8"))
+                assert entries == timeline["entries"] and len(entries) == 1, entries
+                assert entries[0]["url"] == f"http://127.0.0.1:{port}/a%2Fb"
+                assert entries[0]["details"]["link"].startswith("http://127.0.0.1:")
+                print("GUI switch, automatic origin allocation, timeline and event export passed")
             direct = json.loads(call("network_test", id=ident)["content"][0]["text"])["network"]
             assert direct["ip"] == "198.51.100.10" and direct["region"] == "DE"
             proxy = f"http://127.0.0.1:{server.server_port}"
@@ -494,6 +513,17 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             assert envs() == before_stop
             assert not call("list").get("isError")
             print("Cancel and confirm stop preserve the environment and MCP connection")
+            if os.environ.get("PREVIEW_SAMPLE") != "prior":
+                click(80, row, True)
+                click(122, row + 22)
+                click(mid - 130, height/2 + 105)
+                click(mid + 165, height/2 + 194)
+
+                def mapping_off():
+                    with sqlite3.connect(db) as conn:
+                        return not conn.execute("SELECT 1 FROM virtual_enabled").fetchone()
+
+                wait(mapping_off)
             # The same row now starts the profile without a confirmation.
             def gui_running():
                 with sqlite3.connect(db) as conn:
