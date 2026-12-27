@@ -35,6 +35,8 @@
 | 网络记录、HAR、正文 | 同一工作流单独运行 `network_only=true`，核对字节和错误标志。按需追加 `extended_network`。 |
 | 生命周期或长时资源 | 按需使用 [功能验收](../.github/workflows/acceptance.yml) 或 [持续运行](../.github/workflows/sustained.yml)。前者默认含大文件和 20 轮循环，先核对输入。 |
 
+完整工作流的 Clippy 和工作区测试显式启用 `upstream-cli-tests`。该特性构建独立的 `agent-browser-test`，供继承的 CLI 用例验证上游命令和多会话行为。不要将它打包。正式入口由 [BrowserLite 命令限制测试](../cli/tests/browserlite_cli.rs) 和成品 MCP 测试验证。只运行默认特性会遗漏上游 CLI 集成测试。
+
 性能比较要用同一页面、相同操作节奏和采样时间，分开报告启动峰值、稳定期平均 CPU、工作集与私有内存。工作集相加会重复计算共享页。
 
 ## 交付和发布
@@ -46,4 +48,4 @@
 
 ## 首次公开版的追溯入口
 
-[`v2026.12.27`](https://github.com/Marcus1337X/BrowserLite/releases/tag/v2026.12.27) 对应源码 `ed07737`。成品来自 [Windows x64 快速构建](https://github.com/Marcus1337X/BrowserLite/actions/runs/52052754729)，另有 [桌面测试](https://github.com/Marcus1337X/BrowserLite/actions/runs/52053199983)。[版本标签检查](https://github.com/Marcus1337X/BrowserLite/actions/runs/52057832917) 在 Rust 格式检查处失败。后续发布前先处理格式差异并复跑完整流程，不要把这个历史标签移动到新提交。
+[`v2026.12.27`](https://github.com/Marcus1337X/BrowserLite/releases/tag/v2026.12.27) 对应源码 `ed07737`。成品来自 [Windows x64 快速构建](https://github.com/Marcus1337X/BrowserLite/actions/runs/52052754729)，另有 [桌面测试](https://github.com/Marcus1337X/BrowserLite/actions/runs/52053199983)。[版本标签检查](https://github.com/Marcus1337X/BrowserLite/actions/runs/52057832917) 曾在 Rust 格式检查处失败。后续提交 `e03f643` 已通过 [Windows 完整流程](https://github.com/Marcus1337X/BrowserLite/actions/runs/52061027536)，涵盖格式、Clippy、工作区回归和打包。两次构建的 EXE 不同，核对时请使用各自的 SHA-256，不要移动历史标签。
