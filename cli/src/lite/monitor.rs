@@ -302,9 +302,9 @@ fn request(ui: &Monitor) -> Result<Value> {
         4 => "delete",
         _ => return Err("操作无效".into()),
     };
-    let mut req=json!({"id":id,"action":action,"config":cfg});
-    if ui.get_dialog()==1 {
-        req["mappingEnabled"]=json!(ui.get_mapping_enabled());
+    let mut req = json!({"id":id,"action":action,"config":cfg});
+    if ui.get_dialog() == 1 {
+        req["mappingEnabled"] = json!(ui.get_mapping_enabled());
     }
     Ok(req)
 }
@@ -353,8 +353,8 @@ fn store(mut a: Value, expected: [u8; 32]) -> Result<()> {
         }
     }
     manage(&tx, &root(), &a, verified.as_ref())?;
-    if let Some(on)=a["mappingEnabled"].as_bool(){
-        mapping::set_enabled(&tx,id,on)?;
+    if let Some(on) = a["mappingEnabled"].as_bool() {
+        mapping::set_enabled(&tx, id, on)?;
     }
     if a["action"] != "delete" {
         log_gui(&tx, id, &a)?;

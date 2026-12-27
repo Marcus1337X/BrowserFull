@@ -234,13 +234,13 @@ fn invoke_inner(
         }
     }
     let id;
-    let mut logged_args=None;
+    let mut logged_args = None;
     let result = if name == "browserlite" {
         let mut data = manage(&tx, &root(), a, verified.as_ref())?;
-        if matches!(a["action"].as_str(),Some("bodies"|"log"|"flows")) {
-            let (env,_)=select(&tx,a)?.ok_or("环境不存在")?;
-            if mapping::enabled(&tx,env)? {
-                mapping::outbound(&tx,env,&mut data)?;
+        if matches!(a["action"].as_str(), Some("bodies" | "log" | "flows")) {
+            let (env, _) = select(&tx, a)?.ok_or("环境不存在")?;
+            if mapping::enabled(&tx, env)? {
+                mapping::outbound(&tx, env, &mut data)?;
             }
         }
         id = data["id"].as_i64();
@@ -255,11 +255,11 @@ fn invoke_inner(
         };
         let (n, cfg) = select(&tx, &target)?.ok_or("环境不存在")?;
         id = Some(n);
-        let mapped=mapping::enabled(&tx,n)?;
-        let mut p=params.clone();
+        let mapped = mapping::enabled(&tx, n)?;
+        let mut p = params.clone();
         if mapped {
-            mapping::inbound(&tx,n,&mut p["arguments"])?;
-            crate::mcp::check_lite_call(name,&p["arguments"])?;
+            mapping::inbound(&tx, n, &mut p["arguments"])?;
+            crate::mcp::check_lite_call(name, &p["arguments"])?;
         }
         if a.get("extraArgs").is_some() {
             return Err("configure launch options in the environment".into());
@@ -347,13 +347,13 @@ fn invoke_inner(
             release(c, n)?;
         }
         if mapped {
-            let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            let mut args=a.clone();
-            mapping::outbound(&tx,n,&mut args)?;
-            mapping::outbound(&tx,n,&mut value)?;
-            value["_meta"]["browserlite/virtualOrigins"]=json!(true);
+            let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let mut args = a.clone();
+            mapping::outbound(&tx, n, &mut args)?;
+            mapping::outbound(&tx, n, &mut value)?;
+            value["_meta"]["browserlite/virtualOrigins"] = json!(true);
             tx.commit()?;
-            logged_args=Some(args);
+            logged_args = Some(args);
         }
         if !name.starts_with("agent_browser_clipboard_") {
             events::tool(c, n, name, logged_args.as_ref().unwrap_or(a), &value)?;
