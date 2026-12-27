@@ -382,16 +382,21 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             for key in "EXAMPLE":
                 assert user.PostMessageW(hwnd, 0x100, ord(key), 1)
                 assert user.PostMessageW(hwnd, 0x101, ord(key), 0xC0000001)
-            time.sleep(.3)
+                # Wait for Slint to process the key pair before typing the next character.
+                time.sleep(.08)
+            time.sleep(.5)
             click(mid + 150, height/2 + 105)
 
             def port_assigned():
                 with sqlite3.connect(db) as conn:
-                    return conn.execute(
-                        "SELECT 1 FROM virtual_origins JOIN virtual_entry USING(env,origin) "
-                        "WHERE env=? AND origin='https://example' AND port BETWEEN 52000 AND 60999",
+                    assigned = conn.execute(
+                        "SELECT origin,port FROM virtual_origins JOIN virtual_entry USING(env,origin) "
+                        "WHERE env=?",
                         (ident,),
                     ).fetchone()
+                    if assigned:
+                        assert assigned[0] == "https://example" and 52000 <= assigned[1] <= 60999, assigned
+                    return assigned
 
             wait(port_assigned)
             time.sleep(.5)
