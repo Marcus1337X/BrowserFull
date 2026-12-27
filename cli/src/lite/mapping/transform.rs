@@ -294,7 +294,11 @@ impl Mapper<'_> {
             }
             out.push_str(&s[end..m.start()]);
             let mut encoded = serde_json::to_string(&changed)?;
-            if token.contains(r"\/") {
+            // A backslash belonging to nested JSON is itself escaped here.
+            // Only an odd run before the slash escapes it at this level.
+            if token.split_once('/').is_some_and(|(prefix, _)| {
+                prefix.bytes().rev().take_while(|b| *b == b'\\').count() & 1 == 1
+            }) {
                 encoded = encoded.replace('/', r"\/")
             }
             out.push_str(&encoded);
