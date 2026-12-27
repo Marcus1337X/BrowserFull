@@ -366,7 +366,10 @@ mod tests {
         }
         let typed = &result["structuredContent"]["response"]["data"]["result"];
         assert_eq!(typed["path"], alias);
-        assert!(typed["other"].as_str().unwrap().ends_with(".invalid:2121/pub"));
+        assert!(typed["other"]
+            .as_str()
+            .unwrap()
+            .ends_with(".invalid:2121/pub"));
         assert_eq!(
             &serde_json::from_str::<Value>(result["content"][0]["text"].as_str().unwrap())?,
             typed
