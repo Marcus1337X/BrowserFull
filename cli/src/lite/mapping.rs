@@ -297,13 +297,13 @@ pub(super) fn assign(c: &mut Connection, id: i64, input: &str) -> Result<String>
     let (origin, suffix) = parse(input)?;
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
     select(&tx, &json!({"id":id}))?.ok_or("环境不存在")?;
-    let port = allocate(&tx, id, &origin)?;
+    let alias = transform::entry_url(&tx,id,&format!("{origin}{suffix}"))?;
     tx.execute(
         "INSERT OR REPLACE INTO virtual_entry(env,origin,suffix) VALUES(?,?,?)",
         params![id, origin, suffix],
     )?;
     tx.commit()?;
-    Ok(preview(&origin, port, &suffix))
+    Ok(alias)
 }
 
 pub(super) fn entry(c: &Connection, id: i64) -> Result<(String, String)> {
@@ -322,17 +322,59 @@ pub(super) fn entry(c: &Connection, id: i64) -> Result<(String, String)> {
             },
         )
         .optional()?;
-    if let Some((target, alias)) = &row {
-        if restore(c, id, alias)?.as_ref() != Some(target) {
+    if let Some((target, alias)) = row {
+        if restore(c, id, &alias)?.as_ref() != Some(&target) {
             return Err("入口映射数据无效".into());
         }
+        let mapped = transform::entry_url(c,id,&target)?;
+        return Ok((target,mapped));
     }
-    Ok(row.unwrap_or_default())
+    Ok(Default::default())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_mcp_views_dynamic_keys_and_nested_targets_round_trip() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut c = db(dir.path())?;
+        let id=111111;
+        register(&c,&json!({}),Some(id))?;
+        let host="www.example.com";
+        let url="https://www.example.com/a%2Fb?to=https%3A%2F%2Flogin.example.com%2Fnext%3Fx%3D1&v=a+b#www.example.com";
+        let alias=assign(&mut c,id,url)?;
+        assert!(!alias.contains("example.com"),"{alias}");
+        assert_eq!(entry(&c,id)?,(url.to_owned(),alias.clone()));
+        let data=json!({
+            (host):"api.intranet","path":url,"file":host,"type":host,"event":host,"method":host,
+            "version":host,"requestId":host,"location":host,"body":host,
+            "error":format!("请求失败：{host}，请重试（{host}）"),
+            "multi":"https://www.example.com/a,https://login.example.com/b",
+            "form":"www.example.com=1&target=https%3A%2F%2Fwww.example.com%2F",
+            "encoded":"https%3A%2F%2Fwww.example.com%2F",
+            "nested":r#"{"www.example.com":"https://www.example.com/?next=https://login.example.com/a"}"#
+        });
+        let original=json!({"content":[{"type":"text","text":data.to_string()}],"structuredContent":{"response":{"data":{"result":data}}}});
+        let mut result=original.clone();
+        outbound(&c,id,&mut result)?;
+        let serialized=result.to_string();
+        for real in ["example.com","api.intranet"] {
+            assert!(!serialized.contains(real),"{serialized}");
+        }
+        let typed=&result["structuredContent"]["response"]["data"]["result"];
+        assert_eq!(typed["path"],alias);
+        assert_eq!(&serde_json::from_str::<Value>(result["content"][0]["text"].as_str().unwrap())?,typed);
+        let once=result.clone();
+        outbound(&c,id,&mut result)?;
+        assert_eq!(result,once);
+        inbound(&c,id,&mut result)?;
+        assert_eq!(result,original);
+        let mut navigation=json!({"url":alias,"allowedDomains":[host]});
+        assert!(inbound(&c,id,&mut navigation).is_err());
+        Ok(())
+    }
 
     #[test]
     fn headers_nested_forms_and_domain_cookies_round_trip() -> Result<()> {

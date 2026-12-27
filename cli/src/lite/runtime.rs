@@ -132,6 +132,36 @@ fn launch(c: &Connection, id: i64, cfg: &Value, owner: u32) -> Result<()> {
 fn response(value: Value, error: bool) -> Value {
     json!({"content":[{"type":"text","text":value.to_string()}],"isError":error})
 }
+
+// A management response can include profiles with different mapping settings.
+// Never apply the selected profile's aliases to a sibling profile or to GUI state.
+fn mask_profile(c:&Connection, profile:&mut Value) -> Result<()> {
+    if let Some(id) = profile["id"].as_i64() {
+        if mapping::enabled(c,id)? {
+            if let Some(config) = profile.get_mut("config").and_then(Value::as_object_mut) {
+                config.remove("proxy");
+            }
+            mapping::outbound(c,id,profile)?;
+        }
+    }
+    Ok(())
+}
+
+fn mask_management(c:&Connection,data:&mut Value)->Result<()> {
+    if let Some(running) = data.get_mut("running") {
+        mask_profile(c,running)?;
+    }
+    if data.get("network").is_some() {
+        mask_profile(c,data)?;
+    }
+    let state = if data.get("state").is_some() {&mut data["state"]} else {data};
+    if let Some(items) = state.get_mut("environments").and_then(Value::as_array_mut) {
+        for item in items {
+            mask_profile(c,item)?;
+        }
+    }
+    Ok(())
+}
 type Call<'a> = dyn Fn(&Value) -> std::result::Result<Value, String> + 'a;
 fn invoke(c: &mut Connection, params: &Value, call: &Call<'_>) -> Result<Value> {
     invoke_inner(c, params, call, false)
@@ -208,7 +238,10 @@ fn invoke_inner(
             Some("status") => Some(monitor::resources()?),
             _ => None,
         };
-        if let Some(data) = data {
+        if let Some(mut data) = data {
+            let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            mask_management(&tx,&mut data)?;
+            tx.commit()?;
             return Ok(response(data, false));
         }
     }
@@ -248,13 +281,24 @@ fn invoke_inner(
             a
         };
         let mut data = manage(&tx, &root(), input, verified.as_ref())?;
-        if matches!(a["action"].as_str(), Some("bodies" | "log" | "flows")) {
+        mask_management(&tx,&mut data)?;
+        if matches!(a["action"].as_str(), Some("bodies" | "log" | "flows" | "flow_save" | "task_start")) {
             let (env, _) = select(&tx, a)?.ok_or("环境不存在")?;
             if mapping::enabled(&tx, env)? {
                 mapping::outbound(&tx, env, &mut data)?;
             }
         }
         id = data["id"].as_i64();
+        if let Some(env) = id.or_else(|| a["id"].as_i64()) {
+            if mapping::enabled(&tx,env)? {
+                let mut args = a.clone();
+                if let Some(config) = args.get_mut("config").and_then(Value::as_object_mut) {
+                    config.remove("proxy");
+                }
+                mapping::outbound(&tx,env,&mut args)?;
+                logged_args = Some(args);
+            }
+        }
         tx.commit()?;
         response(data, false)
     } else {
@@ -384,7 +428,7 @@ fn invoke_inner(
                 id,
                 name,
                 if name == "browserlite" && a["config"].get("proxy").is_some() {
-                    let mut args = a.clone();
+                    let mut args = logged_args.as_ref().unwrap_or(a).clone();
                     args["config"]["proxy"] = json!("[已隐藏]");
                     args.to_string()
                 } else {
@@ -436,10 +480,11 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
         } else {
             Value::Null
         };
-        return Ok(response(
-            json!({"id":id,"network":report,"observed":observed}),
-            false,
-        ));
+        let mut data = json!({"id":id,"network":report,"observed":observed});
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        mask_profile(&tx,&mut data)?;
+        tx.commit()?;
+        return Ok(response(data,false));
     }
     if p["name"] == "browserlite" && p["arguments"]["action"] == "restart" {
         let a = &p["arguments"];
@@ -515,7 +560,26 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
     invoke(&mut c, p, call)
 }
 pub fn dispatch(p: &Value, call: impl Fn(&Value) -> std::result::Result<Value, String>) -> Value {
-    execute(p, &call).unwrap_or_else(|e| response(json!({"error":e.to_string()}), true))
+    execute(p, &call).unwrap_or_else(|e| {
+        let mut error = json!({"error":e.to_string()});
+        let sanitize = (|| -> Result<()> {
+            let mut c = db(&root())?;
+            let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let args = &p["arguments"];
+            let target = if p["name"]=="browserlite" {args.clone()} else if args.get("session").is_some(){json!({"session":args["session"]})}else{json!({})};
+            if let Some((id,_))=select(&tx,&target)? {
+                if mapping::enabled(&tx,id)? {
+                    mapping::outbound(&tx,id,&mut error)?;
+                }
+            }
+            tx.commit()?;
+            Ok(())
+        })();
+        if sanitize.is_err() {
+            error = json!({"error":"无法安全返回工具错误详情，请检查环境和映射配置"});
+        }
+        response(error,true)
+    })
 }
 pub fn identify_client(name: &str) -> Result<()> {
     db(&root())?.execute(

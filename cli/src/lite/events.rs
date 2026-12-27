@@ -139,11 +139,15 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
                 crate::mcp::check_lite_call(&tool, &args)?;
                 data.push(json!({"name":tool,"arguments":args}));
             }
+            let mut steps = json!(data);
+            if mapping::enabled(c, id)? {
+                mapping::outbound(c, id, &mut steps)?;
+            }
             c.execute(
                 "INSERT OR REPLACE INTO flows VALUES(?,?,?)",
-                params![id, name()?, json!(data).to_string()],
+                params![id, name()?, steps.to_string()],
             )?;
-            return Ok(json!({"name":name()?,"steps":data}));
+            return Ok(json!({"name":name()?,"steps":steps}));
         }
         "flows" => {
             return Ok(json!(rows(
@@ -290,4 +294,42 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
         return Ok(json!({"file":path,"count":count,"errors":errors}));
     }
     Ok(json!({"entries":entries,"errors":errors,"after":entries.last().map(|x|&x["seq"])}))
+}
+
+#[cfg(test)]
+mod mapping_tests {
+    use super::*;
+
+    #[test]
+    fn flow_save_masks_steps_recorded_before_mapping_was_enabled() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut c = db(root.path())?;
+        let id = 123456;
+        register(&c, &json!({"name":"test"}), Some(id))?;
+        let alias = mapping::assign(&mut c, id, "https://example.test")?;
+        let args = json!({"url":"https://example.test/path"});
+        c.execute(
+            "INSERT INTO log(id,tool,args,result) VALUES(?,?,?,?)",
+            params![id, "agent_browser_open", args.to_string(), "{}"],
+        )?;
+        mapping::set_enabled(&c, id, true)?;
+
+        let saved = manage(
+            &c,
+            root.path(),
+            id,
+            &json!({"action":"flow_save","name":"saved","steps":[1]}),
+        )?;
+        let expected = format!("{alias}/path");
+        assert_eq!(saved["steps"][0]["arguments"]["url"], expected);
+        assert!(!saved.to_string().contains("example.test"));
+        let stored: String = c.query_row(
+            "SELECT steps FROM flows WHERE env=? AND name='saved'",
+            [id],
+            |row| row.get(0),
+        )?;
+        assert!(stored.contains(&expected));
+        assert!(!stored.contains("example.test"));
+        Ok(())
+    }
 }

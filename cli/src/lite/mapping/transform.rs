@@ -15,6 +15,10 @@ pub(in crate::lite) fn outbound(c: &Connection, id: i64, v: &mut Value) -> Resul
     Mapper { c, id, check: None }.visit(v, "", "https", 0)
 }
 
+pub(super) fn entry_url(c: &Connection,id: i64,target: &str) -> Result<String> {
+    Mapper {c,id,check:None}.string("url",target,"https",0)
+}
+
 pub(super) fn inbound(
     c: &Connection,
     id: i64,
@@ -50,6 +54,8 @@ fn is_domain(s: &str) -> bool {
                 "example"
                     | "test"
                     | "internal"
+                    | "intra"
+                    | "intranet"
                     | "local"
                     | "localhost"
                     | "lan"
@@ -179,19 +185,31 @@ impl Mapper<'_> {
     }
 
     fn text(&self, s: &str, scheme: &str) -> Result<String> {
-        if !s.contains('.') && !s.contains("//") && !s.contains(r"\/\/") {
+        if !s.contains('.') && !s.contains("//") && !s.contains(r"\/\/") && !s.contains('%') {
+            if self.check.is_none() && matches!(s, "localhost" | "intranet") {
+                return self.domain(s);
+            }
             return Ok(s.into());
         }
-        // Consume each URL as a unit so filenames, encoded query strings and
-        // fragments are never interpreted as additional host names.
+        // Only consume the authority. A suffix can contain another URL, including
+        // an encoded redirect. Never decode or reserialize unrelated path bytes.
         static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r#"(?i)(?:\b(?:https?|wss?):)?(?://|\\/\\/)(?:\[[0-9a-f:.]+\]|[a-z0-9_%\x80-\x{10ffff}-][a-z0-9_.%\x80-\x{10ffff}-]*)(?::[0-9]+)?(?:[/?#\\][^\s"'<>]*)?|[a-z0-9_\x80-\x{10ffff}-]+(?:\.[a-z0-9_\x80-\x{10ffff}-]+)+"#).unwrap()
+            let label = r"[a-z0-9_\x{c0}-\x{1fff}\x{3040}-\x{d7ff}\x{f900}-\x{faff}-]+";
+            let host = format!(r"(?:\[[0-9a-f:.]+\]|{label}(?:\.{label})*)");
+            Regex::new(&format!(r"(?i)(?:(?:https?|wss?):)?(?://|\\/\\/){host}(?::[0-9]+)?|(?:(?:https?|wss?)%3a)?%2f%2f(?:%5b[0-9a-f:%]+%5d|{label}(?:(?:\.|%2e){label})*)(?:%3a[0-9]+)?|{label}(?:\.{label})+")).unwrap()
         });
         let mut result = String::with_capacity(s.len());
         let mut end = 0;
         for m in TOKEN.find_iter(s) {
             let token = m.as_str();
-            let mapped = if token.contains('/') {
+            let mapped = if token.contains('%') {
+                let decoded = urlencoding::decode(token)?;
+                let changed = self.address(&decoded, scheme)?;
+                if changed == decoded {
+                    continue;
+                }
+                urlencoding::encode(&changed).into_owned()
+            } else if token.contains('/') {
                 if m.start() > 0 && token.starts_with("//") && s[..m.start()].ends_with([':', '/'])
                 {
                     continue;
@@ -236,7 +254,11 @@ impl Mapper<'_> {
             return Ok(false);
         }
         Ok(self.c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM virtual_domains WHERE env=? AND domain=?)",
+            "SELECT EXISTS(SELECT 1 FROM virtual_domains WHERE env=?1 AND domain=?2
+                UNION ALL SELECT 1 FROM virtual_origins WHERE env=?1 AND
+                substr(origin,instr(origin,'://')+3) GLOB ?2 || '[:]*'
+                UNION ALL SELECT 1 FROM virtual_origins WHERE env=?1 AND
+                substr(origin,instr(origin,'://')+3)=?2)",
             params![self.id, name],
             |r| r.get(0),
         )?)
@@ -248,11 +270,19 @@ impl Mapper<'_> {
             if i > 0 {
                 out.push('&')
             }
-            let Some((key, value)) = part.split_once('=') else {
-                out.push_str(part);
+            let (key, value) = part.split_once('=').unwrap_or((part, ""));
+            let decoded_key = urlencoding::decode(key)?;
+            let mapped_key = self.text(&decoded_key, scheme)?;
+            if mapped_key == decoded_key {
+                out.push_str(key);
+            } else if key.contains('%') {
+                out.push_str(&urlencoding::encode(&mapped_key));
+            } else {
+                out.push_str(&mapped_key);
+            }
+            if !part.contains('=') {
                 continue;
-            };
-            out.push_str(key);
+            }
             out.push('=');
             let decoded = value.replace('+', " ");
             let decoded = urlencoding::decode(&decoded)?;
@@ -272,7 +302,7 @@ impl Mapper<'_> {
         Ok(out)
     }
 
-    // Only replace JSON string literals that actually change. This keeps keys,
+    // Only replace JSON string literals that actually change. This keeps
     // ordering, whitespace, numeric spelling and unrelated escapes intact.
     fn json(&self, s: &str, scheme: &str, depth: usize) -> Result<String> {
         static STRING: LazyLock<Regex> =
@@ -283,12 +313,14 @@ impl Mapper<'_> {
         for m in STRING.find_iter(s) {
             let token = m.as_str();
             let decoded: String = serde_json::from_str(token)?;
-            if s[m.end()..].trim_start().starts_with(':') {
+            let changed = if s[m.end()..].trim_start().starts_with(':') {
                 key = decoded.to_ascii_lowercase();
-                continue;
-            }
-            let changed = self.string(&key, &decoded, scheme, depth + 1)?;
-            key.clear();
+                self.text(&decoded, scheme)?
+            } else {
+                let value = self.string(&key, &decoded, scheme, depth + 1)?;
+                key.clear();
+                value
+            };
             if changed == decoded {
                 continue;
             }
@@ -348,9 +380,6 @@ impl Mapper<'_> {
         if matches!(key, "host" | ":authority") && !s.contains([' ', '/']) {
             return self.host(s, scheme);
         }
-        if matches!(key, "location" | "redirecturl") && !s.contains("://") && !s.starts_with("//") {
-            return Ok(s.into());
-        }
         if matches!(
             key,
             "url"
@@ -367,9 +396,13 @@ impl Mapper<'_> {
                 | "securityorigin"
                 | "urls"
                 | "access-control-allow-origin"
-        ) && (s.starts_with("//") || s.contains("://"))
+        ) && (s.starts_with("//") || s.split_once("://").is_some_and(|(p,_)| matches!(p.to_ascii_lowercase().as_str(),"http"|"https"|"ws"|"wss")))
         {
-            return self.address(s, scheme);
+            let start = s.find("//").unwrap()+2;
+            let end = s[start..].find(['/', '?', '#', ',', ';', ' ', '\n']).map_or(s.len(), |i| i+start);
+            let mut mapped = self.address(&s[..end], scheme)?;
+            mapped.push_str(&self.text(&s[end..], scheme)?);
+            return Ok(mapped);
         }
         if trimmed.starts_with(['{', '[', '"']) && serde_json::from_str::<Value>(trimmed).is_ok() {
             return self.json(s, scheme, depth);
@@ -438,35 +471,24 @@ impl Mapper<'_> {
                     .map(str::to_owned);
                 let encoded = map.get("encoding").is_some_and(|v| v == "base64")
                     || map.get("base64Encoded") == Some(&Value::Bool(true));
+                let mut renamed = Vec::new();
                 for (field, child) in map.iter_mut() {
+                    if field.contains(['.', '/', '%']) {
+                        let changed = self.text(field, &context)?;
+                        if changed != *field {
+                            renamed.push((field.clone(), changed));
+                        }
+                    }
                     let lower = field.to_ascii_lowercase();
                     let field = if lower == "value" {
                         header.as_deref().unwrap_or("value")
                     } else {
                         &lower
                     };
-                    if matches!(
-                        field,
-                        "base64"
-                            | "sha256"
-                            | "path"
-                            | "file"
-                            | "filename"
-                            | "mimetype"
-                            | "event"
-                            | "method"
-                            | "requestid"
-                            | "session"
-                            | "tool"
-                            | "authorization"
-                            | "proxy-authorization"
-                            | "cookie"
-                            | "content-type"
-                            | "type"
-                            | "version"
-                    ) || (field == "name" && (cookie || header.is_some()))
+                    if (field == "name" && header.is_some())
                         || (field == "data" && binary)
-                        || (cookie && field == "value")
+                        || (field == "base64" && child.as_str().is_some_and(|s| !s.contains(['.', ':'])))
+                        || (self.check.is_some() && ((cookie && matches!(field, "name"|"value"|"path")) || matches!(field, "authorization"|"proxy-authorization"|"cookie")))
                     {
                         continue;
                     }
@@ -488,7 +510,7 @@ impl Mapper<'_> {
                     }
                     if (matches!(field, "text" | "body") && mime.is_some()
                         || matches!(field, "body" | "responsebody" | "postdata" | "requestbody")
-                            && self.check.is_none())
+                            && encoded)
                         && child.is_string()
                     {
                         let text = child.as_str().unwrap();
@@ -509,6 +531,12 @@ impl Mapper<'_> {
                         continue;
                     }
                     self.visit(child, field, &context, depth + 1)?;
+                }
+                for (old,new) in renamed {
+                    let value = map.remove(&old).unwrap();
+                    if map.insert(new,value).is_some() {
+                        return Err("映射后的字段名重复".into());
+                    }
                 }
             }
             _ => {}
