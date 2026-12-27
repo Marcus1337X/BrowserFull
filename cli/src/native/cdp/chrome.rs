@@ -660,7 +660,13 @@ fn build_chrome_args_in(
         "--disable-popup-blocking".to_string(),
         "--disable-prompt-on-repost".to_string(),
         "--disable-sync".to_string(),
-        "--disable-features=Translate".to_string(),
+        // Keep site isolation and all active renderers. Only skip the
+        // speculative spare process in the managed single-environment app.
+        if options.managed_chromix() {
+            "--disable-features=Translate,SpareRendererForSitePerProcess".to_string()
+        } else {
+            "--disable-features=Translate".to_string()
+        },
         format!("--enable-features={}", enable_features.join(",")),
         "--metrics-recording-only".to_string(),
     ];

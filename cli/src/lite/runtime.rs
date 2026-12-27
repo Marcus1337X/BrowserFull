@@ -531,8 +531,16 @@ pub fn monitor_status(selected: Option<i64>) -> Result<Value> {
         .retain(|v| crate::connection::is_pid_alive(v["pid"].as_u64().unwrap_or_default() as u32));
     v["clients"] = json!(clients);
     if let Some(id) = selected {
-        let sql=format!("SELECT json_object('at',datetime(at,'localtime'),'tool',tool,'bad',coalesce(json_extract(result,'$.isError'),0) OR json_extract(result,'$.error') IS NOT NULL) FROM log WHERE id={id} ORDER BY seq DESC LIMIT 200");
-        v["log"] = json!(rows(&c, &sql)?);
+        // Match the covering expression index so a refresh never needs to read
+        // and parse the stored response bodies. No environment has id zero.
+        if id == 0 {
+            v["log"] = Value::Array(Vec::new());
+        } else {
+            let sql = format!("SELECT json_object('at',datetime(at,'localtime'),'tool',tool,'bad',
+                CASE WHEN json_valid(result) THEN coalesce(json_extract(result,'$.isError'),0) OR json_extract(result,'$.error') IS NOT NULL ELSE 1 END)
+                FROM log WHERE id={id} ORDER BY seq DESC LIMIT 200");
+            v["log"] = Value::Array(rows(&c, &sql)?);
+        }
         for e in v["environments"].as_array_mut().unwrap() {
             if e["owner"]
                 .as_u64()

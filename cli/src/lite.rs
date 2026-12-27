@@ -34,6 +34,8 @@ fn db(dir: &Path) -> Result<Connection> {
  BEGIN SELECT RAISE(ABORT,'已有环境运行'); END;
  CREATE TABLE IF NOT EXISTS kernels(version TEXT PRIMARY KEY,path TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS log(seq INTEGER PRIMARY KEY,at TEXT DEFAULT CURRENT_TIMESTAMP,id INTEGER,tool TEXT,args TEXT,result TEXT);
+ CREATE INDEX IF NOT EXISTS log_monitor ON log(id,seq DESC,at,tool,
+   CASE WHEN json_valid(result) THEN coalesce(json_extract(result,'$.isError'),0) OR json_extract(result,'$.error') IS NOT NULL ELSE 1 END);
  CREATE TABLE IF NOT EXISTS bodies(seq INTEGER PRIMARY KEY,env INTEGER,at TEXT DEFAULT CURRENT_TIMESTAMP,tab TEXT,request TEXT,kind TEXT,url TEXT,meta TEXT,file TEXT NOT NULL,bytes INTEGER DEFAULT 0,sha256 TEXT,complete INTEGER DEFAULT 0,error TEXT DEFAULT 'capture pending or interrupted');
  CREATE INDEX IF NOT EXISTS body_env ON bodies(env,seq);
  CREATE TABLE IF NOT EXISTS exit_info(env INTEGER PRIMARY KEY,report TEXT NOT NULL);

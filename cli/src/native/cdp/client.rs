@@ -372,6 +372,12 @@ pub struct RawCdpMessage {
 }
 
 #[derive(Deserialize)]
+struct SessionEnvelope {
+    #[serde(rename = "sessionId")]
+    session_id: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct CdpIdEnvelope {
     id: Option<u64>,
     #[serde(rename = "result")]
@@ -893,9 +899,9 @@ impl CdpClient {
                 // Broadcast raw message for inspect proxy subscribers before typed parse,
                 // so messages with negative IDs (used by the inspect proxy) are still delivered.
                 if raw_tx_clone.receiver_count() > 0 {
-                    let session_id = serde_json::from_str::<serde_json::Value>(&msg)
+                    let session_id = serde_json::from_str::<SessionEnvelope>(&msg)
                         .ok()
-                        .and_then(|v| v.get("sessionId")?.as_str().map(String::from));
+                        .and_then(|v| v.session_id);
                     let _ = raw_tx_clone.send(RawCdpMessage {
                         text: msg.clone(),
                         session_id,
@@ -967,12 +973,13 @@ impl CdpClient {
                     if let Some(waiter) = pending.remove(&id) {
                         let _ = waiter.tx.send(parsed);
                     }
-                } else if let Some(ref method) = parsed.method {
-                    // Event
+                } else if let Some(method) = parsed.method {
+                    // Move the parsed tree, especially base64 response chunks, into the event.
+                    drop(msg);
                     let mut event = CdpEvent {
-                        method: method.clone(),
-                        params: parsed.params.clone().unwrap_or(Value::Null),
-                        session_id: parsed.session_id.clone(),
+                        method,
+                        params: parsed.params.unwrap_or(Value::Null),
+                        session_id: parsed.session_id,
                     };
                     // Chrome never answers a command to a detached session.
                     // Settle the session before subscribers see the event, so
@@ -1074,23 +1081,55 @@ impl CdpClient {
                     });
                     if !routed {
                         let mut taps = taps_clone.lock().unwrap_or_else(|e| e.into_inner());
-                        taps.retain(|(methods, tx)| {
-                            !tx.is_closed()
-                                && (!methods.contains(&event.method.as_str())
-                                    || tx.deliver(event.clone()))
-                        });
-                        drop(taps);
-                        // High-volume chunks go to the bounded recorder above. Keeping
-                        // base64 data in the general event backlog duplicates whole bodies.
-                        if matches!(
+                        // Only dedicated subscribers need the large chunk. Move it
+                        // to the last matching tap and broadcast just the metadata.
+                        let chunk = matches!(
                             event.method.as_str(),
                             "Network.dataReceived" | "HeapProfiler.addHeapSnapshotChunk"
-                        ) {
-                            if let Some(fields) = event.params.as_object_mut() {
-                                fields.remove("data");
-                                fields.remove("chunk");
+                        );
+                        let mut remaining = if chunk {
+                            taps.iter()
+                                .filter(|(methods, _)| methods.contains(&event.method.as_str()))
+                                .count()
+                        } else {
+                            0
+                        };
+                        let mut payload = if chunk {
+                            event.params.as_object_mut().map(|fields| {
+                                (fields.remove("data"), fields.remove("chunk"))
+                            })
+                        } else {
+                            None
+                        };
+                        taps.retain(|(methods, tx)| {
+                            if !methods.contains(&event.method.as_str()) {
+                                return !tx.is_closed();
                             }
-                        }
+                            if chunk {
+                                remaining -= 1;
+                            }
+                            if tx.is_closed() {
+                                return false;
+                            }
+                            let mut item = event.clone();
+                            let body = if remaining == 0 {
+                                payload.take()
+                            } else {
+                                payload.clone()
+                            };
+                            if let (Some((data, part)), Some(fields)) =
+                                (body, item.params.as_object_mut())
+                            {
+                                if let Some(data) = data {
+                                    fields.insert("data".into(), data);
+                                }
+                                if let Some(part) = part {
+                                    fields.insert("chunk".into(), part);
+                                }
+                            }
+                            tx.deliver(item)
+                        });
+                        drop(taps);
                         let _ = event_tx_clone.send(event);
                     }
                 }

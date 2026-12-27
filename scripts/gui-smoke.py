@@ -182,6 +182,7 @@ def preview_sample(ident):
         prev = times()
         last = start
         peaks = []
+        working, private, renderers = [], [], []
         for i in range(12):
             if fill:
                 reply = tool("agent_browser_fill", session=str(ident), selector=f"#f{i}",
@@ -196,6 +197,25 @@ def preview_sample(ident):
             totals.update(delta)
             peaks.append(round(sum(delta.values())*50/(end-last),1))
             prev, last = now, end
+            # Sample all live processes, including new site renderers. Keep
+            # private committed bytes separate from shared working-set pages.
+            rss = committed = count = 0
+            for proc in psutil.process_iter(["exe", "cmdline", "memory_info"]):
+                info = proc.info
+                if not info["exe"] or not Path(info["exe"]).is_relative_to(exe.parent):
+                    continue
+                memory = info["memory_info"]
+                if memory:
+                    rss += memory.rss
+                    committed += memory.private
+                    count += int("--type=renderer" in (info["cmdline"] or []))
+            working.append(rss / 2**20)
+            private.append(committed / 2**20)
+            renderers.append(count)
+        print("MEM", os.environ["PREVIEW_SAMPLE"], label,
+              "meanWS", round(sum(working)/len(working), 1), "peakWS", round(max(working), 1),
+              "meanPrivate", round(sum(private)/len(private), 1),
+              "peakRenderers", max(renderers), flush=True)
         print("CPU2", os.environ["PREVIEW_SAMPLE"], label,
               "avg",round(sum(totals.values())*50/(last-start),2),"peak",max(peaks),
               {k:round(v*50/(last-start),2) for k,v in totals.items()},flush=True)

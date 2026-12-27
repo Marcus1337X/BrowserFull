@@ -5,7 +5,7 @@ use std::io::Cursor;
 use tokio::sync::watch;
 use tokio_tungstenite::tungstenite::Message;
 
-type Frame = Option<image::RgbImage>;
+type Frame = Option<slint::SharedPixelBuffer<slint::Rgb8Pixel>>;
 
 fn clear(ui: &Monitor) {
     ui.set_has_frame(false);
@@ -60,13 +60,9 @@ pub(super) fn install(ui: &Monitor) -> impl Fn() + 'static {
             return;
         }
         let frame = rx.borrow_and_update();
-        if let Some(img) = frame.as_ref() {
-            let pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(
-                img.as_raw(),
-                img.width(),
-                img.height(),
-            );
-            let image = slint::Image::from_rgb8(pixels);
+        if let Some(pixels) = frame.as_ref() {
+            // The latest-frame slot and Slint share one decoded pixel buffer.
+            let image = slint::Image::from_rgb8(pixels.clone());
             ui.set_frame(image);
             ui.set_has_frame(true);
             ui.set_unavailable(false);
@@ -97,10 +93,11 @@ async fn receive(id: &str, tx: &watch::Sender<Frame>) -> Result<()> {
         let Some(Ok(Message::Text(text))) = timeout(Duration::from_secs(6), ws.next()).await? else {
             return Ok(());
         };
+        let skipped = text == "!";
         if text.is_empty() {
             previous.clear();
             tx.send_replace(None);
-        } else if text != "!" && text != previous {
+        } else if !skipped && (adaptive || text != previous) {
             let bytes = STANDARD.decode(&text)?;
             let mut reader =
                 image::ImageReader::with_format(Cursor::new(bytes), image::ImageFormat::Jpeg);
@@ -116,9 +113,18 @@ async fn receive(id: &str, tx: &watch::Sender<Frame>) -> Result<()> {
             } else {
                 img
             };
-            tx.send_replace(Some(img.into_rgb8()));
-            previous = text;
+            let rgb = img.into_rgb8();
+            tx.send_replace(Some(slint::SharedPixelBuffer::clone_from_slice(
+                rgb.as_raw(),
+                rgb.width(),
+                rgb.height(),
+            )));
+            // Adaptive daemons already compare frames before transmitting.
+            if !adaptive {
+                previous = text;
+            }
         }
-        tokio::time::sleep(Duration::from_secs(if adaptive { 1 } else { 3 })).await;
+        // No capture is eligible for three seconds after a full reply.
+        tokio::time::sleep(Duration::from_secs(if adaptive && skipped { 1 } else { 3 })).await;
     }
 }
