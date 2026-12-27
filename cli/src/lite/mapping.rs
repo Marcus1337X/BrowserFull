@@ -352,6 +352,7 @@ mod tests {
             "version":host,"requestId":host,"location":host,"body":host,
             "error":format!("请求失败：{host}，请重试（{host}）"),
             "multi":"https://www.example.com/a,https://login.example.com/b",
+            "other":"ftp://www.example.com:2121/pub",
             "form":"www.example.com=1&target=https%3A%2F%2Fwww.example.com%2F",
             "encoded":"https%3A%2F%2Fwww.example.com%2F",
             "nested":r#"{"www.example.com":"https://www.example.com/?next=https://login.example.com/a"}"#
@@ -365,6 +366,7 @@ mod tests {
         }
         let typed = &result["structuredContent"]["response"]["data"]["result"];
         assert_eq!(typed["path"], alias);
+        assert!(typed["other"].as_str().unwrap().ends_with(".invalid:2121/pub"));
         assert_eq!(
             &serde_json::from_str::<Value>(result["content"][0]["text"].as_str().unwrap())?,
             typed

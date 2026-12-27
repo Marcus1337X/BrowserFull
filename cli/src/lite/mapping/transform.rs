@@ -214,10 +214,6 @@ impl Mapper<'_> {
                 }
                 urlencoding::encode(&changed).into_owned()
             } else if token.contains('/') {
-                if m.start() > 0 && token.starts_with("//") && s[..m.start()].ends_with([':', '/'])
-                {
-                    continue;
-                }
                 if s[m.end()..].starts_with('@')
                     || (s[m.end()..].starts_with(':')
                         && s[m.end()..]
@@ -227,7 +223,18 @@ impl Mapper<'_> {
                 {
                     return Err("不支持含登录信息的地址".into());
                 }
-                if token.contains(r"\/") {
+                let delimiter = if token.starts_with(r"\/\/") { r"\/\/" } else { "//" };
+                if let Some(authority) = token.strip_prefix(delimiter).filter(|_| s[..m.start()].ends_with(':')) {
+                    // An unsupported scheme keeps its protocol and port. Only
+                    // HTTP(S) and WS(S) have virtual loopback origins.
+                    let host = authority.split(':').next().unwrap();
+                    if authority.starts_with('[') {
+                        continue;
+                    }
+                    format!("{delimiter}{}{}",self.domain(host)?,&authority[host.len()..])
+                } else if let Some(rest) = token.strip_prefix("//").filter(|_| s[..m.start()].ends_with('/')) {
+                    format!("//{}", self.text(rest,scheme)?)
+                } else if token.contains(r"\/") {
                     self.address(&token.replace(r"\/", "/"), scheme)?
                         .replace('/', r"\/")
                 } else {

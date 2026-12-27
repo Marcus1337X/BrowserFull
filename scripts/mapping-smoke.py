@@ -201,7 +201,7 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         probe_result = call("agent_browser_eval", session=session, script=f"""(() => {{
             const h = location.hostname, u = location.href;
             return {{marker:{json.dumps(probe_marker)}, hostname:h, url:u, path:u, file:h,
-                message:"请求失败（"+h+"）", dynamic:{{[h]:"key"}},
+                message:"请求失败（"+h+"）", dynamic:{{[h]:"key"}}, other:"ftp://"+h+":2121/pub",
                 form:new URLSearchParams([[h,u]]).toString(),
                 nested:JSON.stringify({{url:u}}), adjacent:u+","+u,
                 redirect:u+"?next="+encodeURIComponent(u)+"#"+h}};
@@ -217,6 +217,7 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         assert json.loads(probe["nested"]) == {"url": mapped_url}
         assert probe["adjacent"] == mapped_url + "," + mapped_url
         assert probe["message"] == f"请求失败（{host}）"
+        assert probe["other"] == f"ftp://{host}:2121/pub"
         assert probe["redirect"] == mapped_url+"?next="+quote(mapped_url, safe="")+"#"+host
 
         def check_probe(value):
