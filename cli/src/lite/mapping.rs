@@ -89,7 +89,11 @@ fn allocate(c: &Connection, id: i64, origin: &str) -> Result<u16> {
 }
 
 fn preview(origin: &str, port: u16, suffix: &str) -> String {
-    let scheme = if origin.starts_with("ws") { "ws" } else { "http" };
+    let scheme = if origin.starts_with("ws") {
+        "ws"
+    } else {
+        "http"
+    };
     format!("{scheme}://127.0.0.1:{port}{suffix}")
 }
 
@@ -107,16 +111,21 @@ pub(super) fn assign(c: &mut Connection, id: i64, input: &str) -> Result<String>
 }
 
 pub(super) fn entry(c: &Connection, id: i64) -> Result<(String, String)> {
-    let row = c.query_row(
-        "SELECT e.origin,e.suffix,m.port FROM virtual_entry e
+    let row = c
+        .query_row(
+            "SELECT e.origin,e.suffix,m.port FROM virtual_entry e
          LEFT JOIN virtual_origins m USING(env,origin) WHERE e.env=?",
-        [id],
-        |r| {
-            let origin: String = r.get(0)?;
-            let suffix: String = r.get(1)?;
-            Ok((format!("{origin}{suffix}"), preview(&origin, r.get(2)?, &suffix)))
-        },
-    ).optional()?;
+            [id],
+            |r| {
+                let origin: String = r.get(0)?;
+                let suffix: String = r.get(1)?;
+                Ok((
+                    format!("{origin}{suffix}"),
+                    preview(&origin, r.get(2)?, &suffix),
+                ))
+            },
+        )
+        .optional()?;
     Ok(row.unwrap_or_default())
 }
 
@@ -128,11 +137,23 @@ mod tests {
     fn canonical_origins_preserve_the_raw_suffix() {
         assert_eq!(
             parse("BÜCHER.example:443/a%2Fb?q=%23#x").unwrap(),
-            ("https://xn--bcher-kva.example".into(), "/a%2Fb?q=%23#x".into())
+            (
+                "https://xn--bcher-kva.example".into(),
+                "/a%2Fb?q=%23#x".into()
+            )
         );
         assert_eq!(parse("ws://[0:0::1]:80").unwrap().0, "ws://[::1]");
-        assert_eq!(parse("HTTP://Example.org:81").unwrap().0, "http://example.org:81");
-        for bad in ["", "https:///path", "ftp://example.org", "user:pass@example.org", "127.1"] {
+        assert_eq!(
+            parse("HTTP://Example.org:81").unwrap().0,
+            "http://example.org:81"
+        );
+        for bad in [
+            "",
+            "https:///path",
+            "ftp://example.org",
+            "user:pass@example.org",
+            "127.1",
+        ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }
@@ -141,7 +162,7 @@ mod tests {
     fn occupied_and_exhausted_pools() {
         let port = choose_port(&HashSet::new(), 0).unwrap();
         let _busy = TcpListener::bind(("127.0.0.1", port)).unwrap();
-        assert_ne!(choose_port(&HashSet::new(), port-52000).unwrap(),port);
+        assert_ne!(choose_port(&HashSet::new(), port - 52000).unwrap(), port);
         assert!(choose_port(&(52000..=60999).collect(), 8999).is_err());
     }
 
@@ -159,18 +180,30 @@ mod tests {
         };
         let values = std::thread::scope(|scope| {
             let workers: Vec<_> = (0..4).map(|_| scope.spawn(assign_same)).collect();
-            workers.into_iter().map(|w| w.join().unwrap()).collect::<Vec<_>>()
+            workers
+                .into_iter()
+                .map(|w| w.join().unwrap())
+                .collect::<Vec<_>>()
         });
         assert!(values.iter().all(|v| v == &values[0]));
-        assert_eq!(entry(&c,111111).unwrap().1, values[0]);
-        assert_eq!(entry(&c,222222).unwrap(), Default::default());
-        inherit(&c,111111,222222).unwrap();
-        let other = assign(&mut c,222222,"http://example.org/path").unwrap();
-        assert_ne!(other,values[0]);
-        manage(&c,dir.path(),&json!({"id":111111,"action":"delete"}),None).unwrap();
-        assert!(assign(&mut c,111111,"example.org").is_err());
-        assert_eq!(entry(&c,111111).unwrap(),Default::default());
-        assert_eq!(entry(&c,222222).unwrap().1,other);
-        assert_eq!(assign(&mut c,222222,"example.org/path").unwrap(),values[0]);
+        assert_eq!(entry(&c, 111111).unwrap().1, values[0]);
+        assert_eq!(entry(&c, 222222).unwrap(), Default::default());
+        inherit(&c, 111111, 222222).unwrap();
+        let other = assign(&mut c, 222222, "http://example.org/path").unwrap();
+        assert_ne!(other, values[0]);
+        manage(
+            &c,
+            dir.path(),
+            &json!({"id":111111,"action":"delete"}),
+            None,
+        )
+        .unwrap();
+        assert!(assign(&mut c, 111111, "example.org").is_err());
+        assert_eq!(entry(&c, 111111).unwrap(), Default::default());
+        assert_eq!(entry(&c, 222222).unwrap().1, other);
+        assert_eq!(
+            assign(&mut c, 222222, "example.org/path").unwrap(),
+            values[0]
+        );
     }
 }

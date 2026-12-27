@@ -674,8 +674,14 @@ pub fn gui() -> Result<()> {
     let weak = ui.as_weak();
     ui.on_assign_port(move || {
         let w = weak.unwrap();
-        let Ok(id) = w.get_target().parse() else { return };
-        if !w.get_saving() && assign.send(Task::Assign(id, w.get_mapping_target().to_string())).is_ok() {
+        let Ok(id) = w.get_target().parse() else {
+            return;
+        };
+        if !w.get_saving()
+            && assign
+                .send(Task::Assign(id, w.get_mapping_target().to_string()))
+                .is_ok()
+        {
             w.set_saving(true);
             w.set_notice("正在分配端口…".into());
         }
