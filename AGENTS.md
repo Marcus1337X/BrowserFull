@@ -1,14 +1,16 @@
-# BrowserLite 项目协作规则
+# BrowserFull 项目协作规则
 
 本文件适用于整个仓库及所有子目录。开发前先阅读本文件和根目录的 `BrowserLite-MCP-Plan.txt`。
 
-接手开发时参阅 [Agent 开发交接](docs/AGENT-HANDOFF.md)，其中列出源码入口、验证范围和发布步骤。
+本仓库由 BrowserLite 复制而来。当前 Windows x64 应用仍使用 `BrowserLite.exe` 文件名。Rust 工作区的入口是 `cli/src/main.rs`，桌面界面在 `cli/ui`，打包和验收脚本在 `scripts`。
+
+接手开发时参阅 [Agent 开发交接](docs/AGENT-HANDOFF.md)。其中 BrowserLite 的构建和发布链接仅供历史参考。新任务使用 [BrowserFull Actions](https://github.com/Marcus1337X/BrowserFull/actions)，核对运行所属仓库、分支和提交。
 
 ## 本地测试
 
 - 本机资源有限。简单、低开销的测试在本地执行，例如检查配置和脚本语法、核对文件路径、查看 Git 差异，以及使用已有二进制进行短时冒烟测试。
-- 必须依赖本机环境才能验证的项目在本地测试，例如本机客户端连接、桌面交互、特定目录权限和路径兼容性。优先使用 GitHub Actions 生成的产物，缩小测试范围，单任务串行执行，及时退出并释放资源。
-- 判断开销时要考虑隐式编译和依赖安装。即使只运行一个测试，只要会触发编译，就交给云端。若本地必测项本身需要高负载，先说明原因和资源影响，得到用户明确同意后再运行。
+- 仅改文档时，在本地运行 `git diff --check` 并核对相关路径和链接，无需构建。验证本机客户端连接、目录权限或路径兼容性时，使用已有成品做短时、串行检查。
+- 判断开销时要考虑隐式编译和依赖安装。即使只运行一个测试，只要会触发编译，就交给 GitHub Actions。复杂测试也统一在 GitHub Actions 执行。
 - 本地负载明显升高或影响用户操作时，立即停止本任务启动的高负载进程。不得停止其他应用或系统服务。
 
 ## GitHub Actions 云端执行
@@ -17,6 +19,7 @@
 - 不为云端任务在本机安装编译工具链、下载大型依赖或构造大样本。格式化优先使用云端工作流。
 - 需要生成新 EXE 时，提交并推送代码，使用 `.github/workflows/windows.yml` 的 **Windows x64** 工作流，手动选择目标分支触发。默认快速迭代，复用缓存、编译一次并进行成品冒烟检查。仅改文档或脚本且无需新 EXE 时复用已有产物。按改动范围补充针对性测试，不例行运行大文件、压力、长时或互操作测试。
 - 手动勾选 `full` 可执行完整优化、Clippy 和全量回归。发布标签强制完整流程，仅在用户要求发布时推送版本标签。
+- 按改动选择[桌面交互](.github/workflows/gui.yml)、[MCP 和网络检查](.github/workflows/mcp-desktop.yml)、[功能验收](.github/workflows/acceptance.yml)或[持续运行](.github/workflows/sustained.yml)。这些工作流的 `build` 参数填写本仓库对应提交的 Windows x64 运行 ID。
 - 查看云端日志，修复后推送并重新运行。排队、失败、权限不足或配额耗尽时不得自动改为本地编译。报告阻塞原因、运行链接和未完成项。
 
 ## 迭代自动替换
