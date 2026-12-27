@@ -141,7 +141,7 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         request_id = [0]
         session = None
 
-        def call(name, **arguments):
+        def call(name, /, **arguments):
             request_id[0] += 1
             mcp.stdin.write(json.dumps({
                 "jsonrpc": "2.0", "id": request_id[0], "method": "tools/call",
