@@ -13,7 +13,7 @@ import sys
 import tempfile
 import threading
 import time
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
 
 exe = Path(sys.argv[1]).resolve()
 data = exe.parent / "data"
@@ -196,6 +196,40 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         current_text = json.dumps(current, ensure_ascii=False)
         assert "127.0.0.1:" in current_text and first_origin not in current_text, current
 
+        # The actual host is obtained inside the fixture, never in an MCP argument.
+        probe_marker = f"mapping-probe-{time.time_ns()}"
+        probe_result = call("agent_browser_eval", session=session, script=f"""(() => {{
+            const h = location.hostname, u = location.href;
+            return {{marker:{json.dumps(probe_marker)}, hostname:h, url:u, path:u, file:h,
+                message:"请求失败（"+h+"）", dynamic:{{[h]:"key"}},
+                form:new URLSearchParams([[h,u]]).toString(),
+                nested:JSON.stringify({{url:u}}), adjacent:u+","+u,
+                redirect:u+"?next="+encodeURIComponent(u)+"#"+h}};
+        }})()""")
+        assert not probe_result.get("isError"), probe_result
+        probe = json_text(probe_result)
+        mapped_url = alias.replace("/start", "/final")
+        host = probe["hostname"]
+        assert host.endswith(".invalid") and probe["file"] == host
+        assert probe["url"] == mapped_url == probe["path"]
+        assert probe["dynamic"] == {host: "key"}
+        assert parse_qs(probe["form"]) == {host: [mapped_url]}
+        assert json.loads(probe["nested"]) == {"url": mapped_url}
+        assert probe["adjacent"] == mapped_url + "," + mapped_url
+        assert probe["message"] == f"请求失败（{host}）"
+        assert probe["redirect"] == mapped_url+"?next="+quote(mapped_url, safe="")+"#"+host
+
+        def check_probe(value):
+            matches = [obj for obj in json_objects(value) if obj.get("marker") == probe_marker]
+            assert matches and all(obj == probe for obj in matches), matches
+            assert "a.shop.localhost" not in json.dumps(value), "real host in tool response"
+
+        check_probe(probe_result["structuredContent"])
+        failure = call("agent_browser_eval", session=session,
+                       script='(()=>{throw Error("来源："+location.hostname+"，请求失败")})()')
+        assert failure.get("isError") and "a.shop.localhost" not in str(failure), failure
+        assert host in str(failure["content"]) and host in str(failure["structuredContent"]), failure
+
         markup = call("agent_browser_get_html", session=session, selector="body")
         markup_text = json.dumps(markup, ensure_ascii=False)
         assert second_origin not in markup_text and "127.0.0.1:" in markup_text, markup
@@ -318,13 +352,17 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         assert any(e["request"]["url"].endswith("/echo") for e in entries)
 
         assert not call("browserlite", action="record_stop", id=int(session)).get("isError")
+        log = call("browserlite", action="log", id=int(session))
+        check_probe(json_text(log))
         timeline = json_text(call("browserlite", action="timeline", id=int(session)))
         assert isinstance(timeline, dict) and timeline.get("entries"), timeline
+        check_probe(timeline)
         assert first_origin not in json.dumps(timeline, ensure_ascii=False), timeline
         assert second_origin not in json.dumps(timeline, ensure_ascii=False), timeline
         event_export = json_text(call("browserlite", action="events_export", id=int(session)))
         events = json.loads(Path(event_export["file"]).read_text(encoding="utf8"))
         assert len(events) == event_export["count"]
+        check_probe(events)
         assert any(event["url"] == alias and event["status"] == 302 for event in events)
         assert not any(first_origin in str(e) or second_origin in str(e) for e in events)
 

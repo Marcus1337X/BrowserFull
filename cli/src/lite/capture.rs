@@ -240,8 +240,10 @@ pub fn query(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
     } else {
         hash
     };
+    let mut error = json!(error);
     if mapped {
         mapping::outbound(c, id, &mut meta)?;
+        mapping::outbound(c, id, &mut error)?;
     }
     let offset = a["offset"].as_u64().unwrap_or_default();
     if offset > total {
@@ -879,6 +881,7 @@ mod mapping_tests {
         let seq = body.seq;
         body.finish(&c, None)?;
 
+        c.execute("UPDATE bodies SET error=? WHERE seq=?", params!["诊断信息（example.test）",seq])?;
         let mut bytes = Vec::new();
         let mut offset = 0;
         let mut digest = None;
@@ -891,6 +894,7 @@ mod mapping_tests {
                 &json!({"action":"body","seq":seq,"offset":offset,"limit":9}),
             )?;
             assert_eq!(page["meta"]["url"], expected_url);
+            assert!(!page["error"].as_str().unwrap().contains("example.test"));
             let hash = page["sha256"].as_str().unwrap();
             if let Some(digest) = &digest {
                 assert_eq!(hash, digest);

@@ -161,6 +161,13 @@ impl Mapper<'_> {
         }
         let (origin, suffix) = parse(&full)?;
         let port = allocate(self.c, self.id, &origin)?;
+        // Register private DNS names as soon as an origin is observed, so
+        // subsequent bare names need only an indexed alias lookup.
+        if let Some(url::Host::Domain(host)) = url.host() {
+            if !is_domain(host) {
+                self.domain(host)?;
+            }
+        }
         if relative {
             Ok(format!("//127.0.0.1:{port}{suffix}"))
         } else {
@@ -186,9 +193,6 @@ impl Mapper<'_> {
 
     fn text(&self, s: &str, scheme: &str) -> Result<String> {
         if !s.contains('.') && !s.contains("//") && !s.contains(r"\/\/") && !s.contains('%') {
-            if self.check.is_none() && matches!(s, "localhost" | "intranet") {
-                return self.domain(s);
-            }
             return Ok(s.into());
         }
         // Only consume the authority. A suffix can contain another URL, including
@@ -253,12 +257,9 @@ impl Mapper<'_> {
         {
             return Ok(false);
         }
-        Ok(self.c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM virtual_domains WHERE env=?1 AND domain=?2
-                UNION ALL SELECT 1 FROM virtual_origins WHERE env=?1 AND
-                substr(origin,instr(origin,'://')+3) GLOB ?2 || '[:]*'
-                UNION ALL SELECT 1 FROM virtual_origins WHERE env=?1 AND
-                substr(origin,instr(origin,'://')+3)=?2)",
+        Ok(self.c.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM virtual_domains WHERE env=? AND domain=?)",
+        )?.query_row(
             params![self.id, name],
             |r| r.get(0),
         )?)
@@ -374,11 +375,16 @@ impl Mapper<'_> {
             }
             return Ok(block);
         }
-        if matches!(key, "domain" | "cookiedomain" | "hostname") {
+        if matches!(key, "domain" | "cookiedomain" | "hostname") && !s.contains(['/', ' ', ':']) {
             return self.domain(s);
         }
         if matches!(key, "host" | ":authority") && !s.contains([' ', '/']) {
             return self.host(s, scheme);
+        }
+        if self.check.is_none() && !matches!(key, "type" | "method" | "event" | "tool" | "session")
+            && s.len() <= 63 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            && (matches!(s, "localhost" | "intranet") || self.known(&s.to_ascii_lowercase())?) {
+            return self.domain(s);
         }
         if matches!(
             key,

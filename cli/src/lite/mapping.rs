@@ -376,6 +376,15 @@ mod tests {
         assert_eq!(result, original);
         let mut navigation = json!({"url":alias,"allowedDomains":[host]});
         assert!(inbound(&c, id, &mut navigation).is_err());
+        for internal in ["web01", "service.zone.privatecluster"] {
+            let target = format!("http://{internal}:8080/");
+            assign(&mut c,id,&target)?;
+            let mut plain = json!({"server":internal});
+            outbound(&c,id,&mut plain)?;
+            assert!(plain["server"].as_str().unwrap().ends_with(".invalid"));
+            inbound(&c,id,&mut plain)?;
+            assert_eq!(plain["server"],internal);
+        }
         Ok(())
     }
 
