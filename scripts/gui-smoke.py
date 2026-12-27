@@ -209,6 +209,26 @@ def preview_sample(ident):
     evaluate("document.activeElement.blur();window.scrollTo(0,0);true")
     time.sleep(5)
     sample("static", False)
+
+    # Keep repainting a translucent layer while typing, similar to an animated
+    # banner. The fixture is local and identical for both executables.
+    assert evaluate("""(() => {
+        const banner = document.createElement('div');
+        banner.id = 'sample-banner';
+        banner.style.cssText = 'position:fixed;top:0;right:0;width:50vw;height:70vh;' +
+            'pointer-events:none;background:linear-gradient(45deg,#369,#fed);opacity:.6';
+        document.body.append(banner);
+        banner.animate([{transform:'translateX(0)'},{transform:'translateX(40%)'}],
+                       {duration:1600,direction:'alternate',iterations:Infinity});
+        return true;
+    })()""")
+    sample("animated-preview", True)
+    assert evaluate("""(() => {
+        const banner = document.querySelector('#sample-banner');
+        const elapsed = banner.getAnimations()[0].currentTime;
+        banner.remove();
+        return elapsed > 5000;
+    })()""")
     click(first_tab, 16)
 
 
