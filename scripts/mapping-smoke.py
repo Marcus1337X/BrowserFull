@@ -86,6 +86,10 @@ class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
+    def __exit__(self, *exc):
+        self.shutdown()
+        self.server_close()
+
 
 def free_virtual_port(used=()):
     import random
@@ -130,7 +134,6 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
     threading.Thread(target=second.serve_forever, daemon=True).start()
     first_origin = f"http://a.shop.localhost:{first.server_port}"
     second_origin = f"http://b.shop.localhost:{second.server_port}"
-    allowed = ["*.shop.localhost", "localhost", "127.0.0.1"]
     env = dict(os.environ, BROWSERLITE_TEST_PORT=str(first.server_port))
     with tempfile.TemporaryDirectory(prefix="browserfull-mapping-") as temporary:
         mcp = subprocess.Popen([exe, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -181,8 +184,9 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
                          (int(session), first_origin, virtual_port))
             conn.execute("INSERT INTO virtual_enabled(env) VALUES(?)", (int(session),))
 
-        opened = call("agent_browser_open", session=session, url=alias,
-                      allowedDomains=allowed)
+        # Managed persistent profiles reject Chromium launch-time containment.
+        # Exercise per-call denials separately before they reach the browser.
+        opened = call("agent_browser_open", session=session, url=alias)
         assert not opened.get("isError"), opened
         assert any(path == "/start" for path, _, _ in observed), observed
         assert any(path == "/final" for path, _, _ in observed), observed
@@ -209,8 +213,7 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
                 "SELECT port FROM virtual_origins WHERE env=?", (int(session),))}
         second_alias = f"http://127.0.0.1:{second_row[0]}/next"
         unknown_port = free_virtual_port(used_ports)
-        opened_next = call("agent_browser_open", session=session, url=second_alias,
-                           allowedDomains=allowed)
+        opened_next = call("agent_browser_open", session=session, url=second_alias)
         assert not opened_next.get("isError"), opened_next
         sent = next(headers.get("Cookie", "") for path, headers, _ in observed if path == "/next")
         assert "sid=mapping-test" in sent and "host_only=" not in sent, sent
@@ -218,14 +221,13 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         header_set = call("agent_browser_set_headers", session=session,
                           headers={"Referer": alias + "?from=fixture"})
         assert not header_set.get("isError"), header_set
-        assert not call("agent_browser_open", session=session, url=alias,
-                        allowedDomains=allowed).get("isError")
+        assert not call("agent_browser_open", session=session, url=alias).get("isError")
         assert any(path == "/start" and first_origin in headers.get("Referer", "")
                    for path, headers, _ in observed), observed
 
         bad_allowlist = call("agent_browser_open", session=session, url=alias,
                              allowedDomains=["127.0.0.1"])
-        assert bad_allowlist.get("isError"), bad_allowlist
+        assert bad_allowlist.get("isError") and "映射目标未获允许" in str(bad_allowlist), bad_allowlist
         unknown = call("agent_browser_open", session=session,
                        url=f"http://127.0.0.1:{unknown_port}/next")
         assert unknown.get("isError"), unknown
@@ -261,9 +263,7 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         assert not call("browserlite", action="record_start", id=int(session)).get("isError")
         har = Path(temporary) / "mapping.har"
         assert not call("agent_browser_network_har_start", session=session).get("isError")
-        assert not call("agent_browser_open", session=session,
-                        url=f"http://127.0.0.1:{virtual_port}/start",
-                        allowedDomains=allowed).get("isError")
+        assert not call("agent_browser_open", session=session, url=alias).get("isError")
         assert "roundtrip=1" in next(h.get("Cookie", "") for p, h, _ in reversed(observed)
                                      if p == "/final")
         form = call("agent_browser_eval", session=session,
