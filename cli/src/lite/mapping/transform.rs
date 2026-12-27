@@ -15,8 +15,8 @@ pub(in crate::lite) fn outbound(c: &Connection, id: i64, v: &mut Value) -> Resul
     Mapper { c, id, check: None }.visit(v, "", "https", 0)
 }
 
-pub(super) fn entry_url(c: &Connection,id: i64,target: &str) -> Result<String> {
-    Mapper {c,id,check:None}.string("url",target,"https",0)
+pub(super) fn entry_url(c: &Connection, id: i64, target: &str) -> Result<String> {
+    Mapper { c, id, check: None }.string("url", target, "https", 0)
 }
 
 pub(super) fn inbound(
@@ -396,10 +396,18 @@ impl Mapper<'_> {
                 | "securityorigin"
                 | "urls"
                 | "access-control-allow-origin"
-        ) && (s.starts_with("//") || s.split_once("://").is_some_and(|(p,_)| matches!(p.to_ascii_lowercase().as_str(),"http"|"https"|"ws"|"wss")))
+        ) && (s.starts_with("//")
+            || s.split_once("://").is_some_and(|(p, _)| {
+                matches!(
+                    p.to_ascii_lowercase().as_str(),
+                    "http" | "https" | "ws" | "wss"
+                )
+            }))
         {
-            let start = s.find("//").unwrap()+2;
-            let end = s[start..].find(['/', '?', '#', ',', ';', ' ', '\n']).map_or(s.len(), |i| i+start);
+            let start = s.find("//").unwrap() + 2;
+            let end = s[start..]
+                .find(['/', '?', '#', ',', ';', ' ', '\n'])
+                .map_or(s.len(), |i| i + start);
             let mut mapped = self.address(&s[..end], scheme)?;
             mapped.push_str(&self.text(&s[end..], scheme)?);
             return Ok(mapped);
@@ -487,8 +495,14 @@ impl Mapper<'_> {
                     };
                     if (field == "name" && header.is_some())
                         || (field == "data" && binary)
-                        || (field == "base64" && child.as_str().is_some_and(|s| !s.contains(['.', ':'])))
-                        || (self.check.is_some() && ((cookie && matches!(field, "name"|"value"|"path")) || matches!(field, "authorization"|"proxy-authorization"|"cookie")))
+                        || (field == "base64"
+                            && child.as_str().is_some_and(|s| !s.contains(['.', ':'])))
+                        || (self.check.is_some()
+                            && ((cookie && matches!(field, "name" | "value" | "path"))
+                                || matches!(
+                                    field,
+                                    "authorization" | "proxy-authorization" | "cookie"
+                                )))
                     {
                         continue;
                     }
@@ -532,9 +546,9 @@ impl Mapper<'_> {
                     }
                     self.visit(child, field, &context, depth + 1)?;
                 }
-                for (old,new) in renamed {
+                for (old, new) in renamed {
                     let value = map.remove(&old).unwrap();
-                    if map.insert(new,value).is_some() {
+                    if map.insert(new, value).is_some() {
                         return Err("映射后的字段名重复".into());
                     }
                 }
