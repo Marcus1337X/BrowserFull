@@ -921,10 +921,7 @@ mod mapping_tests {
         }
         assert!(String::from_utf8_lossy(&bytes).contains(&alias));
         assert!(!String::from_utf8_lossy(&bytes).contains("example.test"));
-        assert_eq!(
-            hex::encode(Sha256::digest(&bytes)),
-            digest.unwrap()
-        );
+        assert_eq!(hex::encode(Sha256::digest(&bytes)), digest.unwrap());
         Ok(())
     }
 }

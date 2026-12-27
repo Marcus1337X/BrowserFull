@@ -57,13 +57,12 @@ pub fn tool(c: &Connection, id: i64, name: &str, args: &Value, result: &Value) -
 }
 
 fn export_body(c: &Connection, dir: &Path, id: i64, seq: i64, formatted: bool) -> Result<Value> {
-    type Record=(String,u64,Option<String>,bool,String);
-    let (file, len, sha, complete, meta): Record = c
-        .query_row(
-            "SELECT file,bytes,sha256,complete,meta FROM bodies WHERE env=? AND seq=?",
-            params![id, seq],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-        )?;
+    type Record = (String, u64, Option<String>, bool, String);
+    let (file, len, sha, complete, meta): Record = c.query_row(
+        "SELECT file,bytes,sha256,complete,meta FROM bodies WHERE env=? AND seq=?",
+        params![id, seq],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+    )?;
     let src = dir.join("bodies").join(file);
     let meta: Value = serde_json::from_str(&meta)?;
     let path = dir.join("exports").join(format!(
@@ -92,7 +91,7 @@ fn export_body(c: &Connection, dir: &Path, id: i64, seq: i64, formatted: bool) -
         transformed
     };
     let (len, sha) = if let Some(bytes) = output {
-        fs::write(&path,&bytes)?;
+        fs::write(&path, &bytes)?;
         (
             bytes.len() as u64,
             Some(hex::encode(sha2::Sha256::digest(bytes))),
