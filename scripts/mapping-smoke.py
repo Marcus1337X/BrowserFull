@@ -196,6 +196,11 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
             snap = call("agent_browser_snapshot", session=session)
             text = json.dumps(snap, ensure_ascii=False)
             assert "星云链接" in text and "cross origin" not in text, snap
+            variants = call("agent_browser_eval", session=session,
+                            script="'preCROSS ORIGINs / Cross Origin / cross origincross origin'")
+            masked = json.dumps(variants, ensure_ascii=False)
+            assert "pre星云链接s / 星云链接 / 星云链接星云链接" in masked, variants
+            assert "cross origin" not in masked.lower(), variants
             wait = call("agent_browser_wait_for_text", session=session, text="星云链接")
             assert not wait.get("isError"), wait
             real = call("agent_browser_eval", session=session,

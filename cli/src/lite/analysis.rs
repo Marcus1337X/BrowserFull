@@ -73,7 +73,7 @@ pub(super) fn run(
             biased;
             _=&mut cancel=>Err("分析已取消".into()),
             _=tokio::time::sleep_until(deadline)=>Err("分析超时，请检查网址或网络后重试".into()),
-            r=collect(&mut browser,&url,&progress)=>r,
+            r=collect(&mut browser,&url,&c,&progress)=>r,
         };
         progress(96, "正在清理临时环境");
         if !matches!(
@@ -122,6 +122,7 @@ const DOCUMENT: &str = r#"(()=>{
 async fn collect(
     b: &mut BrowserManager,
     url: &Url,
+    c: &Connection,
     progress: &impl Fn(i32, &'static str),
 ) -> Result<Report> {
     progress(14, "正在打开页面");
@@ -185,7 +186,9 @@ async fn collect(
         .as_str()
         .ok_or("未加载到有效网页，可能为空白页、错误页或非 HTML 文件")?
         .to_owned();
-    add_page(&mut report, &mut counts, main);
+    let brand = base(&report.host).split('.').next().unwrap_or_default().to_lowercase();
+    let core = keywords::Rules::for_analysis(c, &brand)?;
+    add_page(&mut report, &mut counts, &core, main);
     let mut frames = Vec::new();
     child_frames(&tree["frameTree"], &mut frames);
     // Chromium exposes cross-site frames as separate iframe targets.
@@ -205,21 +208,14 @@ async fn collect(
     report.limited |= frames.len() > 64;
     for frame in frames.iter().take(64) {
         match frame_document(b, sid, frame).await {
-            Ok(doc) => add_page(&mut report, &mut counts, &doc),
+            Ok(doc) => add_page(&mut report, &mut counts, &core, &doc),
             Err(_) => report.limited = true,
         }
     }
-    progress(88, "正在整理原词和短语");
-    let brand_name = base(&report.host)
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    for (word, count) in counts {
-        let lower = word.to_ascii_lowercase();
-        let brand = brand_name.len() >= 2 && lower.contains(&brand_name);
-        if brand || count >= 2 {
-            report.terms.push((word, count, brand));
+    progress(88, "正在合并关键词和出现次数");
+    for (key, (word, count, known)) in counts {
+        if known || count >= 2 {
+            report.terms.push((word, count, key == brand));
         }
     }
     report
@@ -295,52 +291,53 @@ async fn frame_document(b: &BrowserManager, sid: &str, id: &str) -> Result<Value
     }
 }
 
-fn add_page(report: &mut Report, counts: &mut HashMap<String, i32>, doc: &Value) {
+type Counts = HashMap<String, (String, i32, bool)>;
+
+fn add_page(report: &mut Report, counts: &mut Counts, core: &keywords::Rules, doc: &Value) {
     let (Some(host), Some(text)) = (doc["host"].as_str(), doc["text"].as_str()) else {
         return;
     };
     *report.pages.entry(host.to_owned()).or_default() += 1;
     report.limited |= doc["limited"] == true;
-    static TOKEN: std::sync::LazyLock<regex_lite::Regex> = std::sync::LazyLock::new(|| {
-        regex_lite::Regex::new(r"[a-zA-Z0-9]+(?:['-][a-zA-Z0-9]+)*").unwrap()
-    });
-    let mut prior: Vec<&str> = Vec::new();
-    let mut end = 0;
-    for m in TOKEN.find_iter(text) {
-        let token = m.as_str();
-        if &text[end..m.start()] != " " {
-            prior.clear();
+    let mut count = |word: &str, known: bool| {
+        let key = word.to_lowercase();
+        if !known && counts.len() >= 50000 && !counts.contains_key(&key) {
+            report.limited = true;
+            return;
         }
-        end = m.end();
-        if token.len() > 40
-            || !token.bytes().any(|b| b.is_ascii_alphabetic())
-            || token.bytes().filter(u8::is_ascii_digit).count() > 4
-        {
-            prior.clear();
+        counts.entry(key).or_insert_with(|| (word.to_owned(), 0, known)).1 += 1;
+    };
+
+    // Count each configured keyword or brand once per occurrence. A word
+    // overlapping one of those matches must not generate another suggestion.
+    let mut spans = Vec::new();
+    core.matches(text, |start, end, _, _| {
+        count(&text[start..end], true);
+        spans.push(start..end);
+    });
+    let mut spans = spans.into_iter().peekable();
+    let mut start = 0;
+    for (end, ch) in text.char_indices().chain(std::iter::once((text.len(), ' '))) {
+        if ch.is_alphanumeric() || matches!(ch, '\'' | '’' | '-') {
             continue;
         }
-        if !common(token) {
-            for len in 0..=prior.len() {
-                let start = prior.len() - len;
-                if len > 0 && common(prior[start]) {
-                    continue;
-                }
-                let key = if len == 0 {
-                    token.to_owned()
-                } else {
-                    format!("{} {token}", prior[start..].join(" "))
-                };
-                if counts.len() >= 50000 && !counts.contains_key(&key) {
-                    report.limited = true;
-                    continue;
-                }
-                *counts.entry(key).or_default() += 1;
-            }
+        let offset = start;
+        start = end + ch.len_utf8();
+        if offset == end {
+            continue;
         }
-        if prior.len() == 2 {
-            prior.remove(0);
+        while spans.peek().is_some_and(|span| span.end <= offset) {
+            spans.next();
         }
-        prior.push(token);
+        if spans.peek().is_some_and(|span| span.start < end) {
+            continue;
+        }
+        let token = text[offset..end].trim_matches(['\'', '’', '-']);
+        if token.len() <= 40 && token.bytes().any(|b| b.is_ascii_alphabetic())
+            && token.bytes().filter(u8::is_ascii_digit).count() <= 4 && !common(token)
+        {
+            count(token, false);
+        }
     }
 }
 
@@ -419,4 +416,29 @@ fn common(s: &str) -> bool {
                 | "you"
                 | "your"
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn group_keyword_occurrences_without_duplicate_suggestions() -> Result<()> {
+        let mut c = Connection::open_in_memory()?;
+        c.execute_batch(keywords::SCHEMA)?;
+        keywords::save(&mut c, 0, "Cloud", "星云")?;
+        let core = keywords::Rules::for_analysis(&c, "wikipedia")?;
+        let mut counts = Counts::new();
+        let mut report = Report::default();
+        add_page(&mut report, &mut counts, &core, &json!({
+            "host": "www.wikipedia.org",
+            "text": "Wikipedia Search WIKIPEDIA SupportingWikipedia wikipedias WikipediaStore CloudCLOUD MyCloud Español Français"
+        }));
+        assert_eq!(counts["wikipedia"].1, 5);
+        assert_eq!(counts["cloud"].1, 3);
+        assert_eq!(counts["español"].1, 1);
+        assert_eq!(counts["français"].1, 1);
+        assert_eq!(counts.len(), 5);
+        Ok(())
+    }
 }

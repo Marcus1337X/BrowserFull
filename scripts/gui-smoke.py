@@ -270,8 +270,8 @@ class Fixture(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             self.wfile.write(b"""<!doctype html><title>Nebula</title>
-                <p>Nebula. Nebula. Nebula. Nebula.</p>
-                <p>Orbit. Orbit. Orbit.</p>
+                <p>NEBULA. nebula. Nebula. Nebula.</p>
+                <p>Orbit. ORBIT. orbit.</p>
                 <a href="https://unused.invalid/">Skip</a>
                 <iframe hidden src="/hidden"></iframe>
                 <div style="height:1500px"></div><script>

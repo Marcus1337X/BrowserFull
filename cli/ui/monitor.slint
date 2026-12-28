@@ -613,7 +613,7 @@ export component Monitor inherits Window {
                     x: 24px; y: 182px; width: parent.width - 48px; height: parent.height - self.y - 66px;
                     background: white; border-radius: 10px; border-width: 1px; border-color: #dcdde2;
                     Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 36px; background: #edf0f5; border-radius: 8px;
-                        Label { x: 50px; font-size: 14px; text: root.show-domains ? "域名" : "原词或短语"; }
+                        Label { x: 50px; font-size: 14px; text: root.show-domains ? "域名" : "核心关键词"; }
                         Label { x: parent.width * 0.38; font-size: 14px; text: root.show-domains ? "页面数" : "次数"; }
                         Label { x: parent.width * 0.50; font-size: 14px; text: root.show-domains ? "关系" : "类型"; }
                         Label { x: parent.width * 0.66; font-size: 14px; text: root.show-domains ? "所属主域名" : "替换词"; }
@@ -807,7 +807,7 @@ export component Monitor inherits Window {
                 Label { vertical-stretch: 1; font-size: 13px; wrap: word-wrap;
                     color: root.notice != "" ? #bf403b : #636366;
                     text: root.notice != "" ? root.notice : root.dialog == 8 ? "删除后所有环境都将停用此规则。" :
-                        "区分大小写，长词优先。请选择网页中不会自然出现的替换词，以免还原时混淆。"; }
+                        "包含即替换，不区分大小写，长词优先。还原时使用填写的原词写法。请避开网页已有的替换词。"; }
                 HorizontalLayout {
                     height: 33px; spacing: 8px; alignment: end;
                     Button { caption: "取消"; fire => { root.dismiss(); } }

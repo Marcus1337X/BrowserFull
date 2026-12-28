@@ -37,9 +37,9 @@ impl State {
         let rules = w
             .get_keyword_rules()
             .iter()
-            .map(|r| (r.original.to_string(), r))
+            .map(|r| (r.original.to_lowercase(), r))
             .collect::<HashMap<_, _>>();
-        self.picked.retain(|s| !rules.contains_key(s));
+        self.picked.retain(|s| !rules.contains_key(&s.to_lowercase()));
         w.set_picked_count(self.picked.len() as i32);
         let r = &self.report;
         w.set_domain_count(r.pages.len() as i32);
@@ -68,7 +68,7 @@ impl State {
             }
         } else {
             for (term, count, brand) in &r.terms {
-                let rule = rules.get(term);
+                let rule = rules.get(&term.to_lowercase());
                 if (w.get_hide_configured() && rule.is_some())
                     || !term.to_lowercase().contains(&query)
                 {
@@ -82,7 +82,7 @@ impl State {
                     None => "单词",
                 };
                 rows.push(AnalysisRow {
-                    term: term.as_str().into(),
+                    term: rule.map(|r| r.original.clone()).unwrap_or_else(|| term.as_str().into()),
                     count: *count,
                     category: kind.into(),
                     rule_id: rule.map_or(0, |r| r.id),

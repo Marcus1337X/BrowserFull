@@ -69,15 +69,17 @@ fn save_row(tx: &Connection, id: i32, original: &str, replacement: &str) -> Resu
     if a.is_empty() || b.is_empty() {
         return Err("请填写原词和替换词".into());
     }
-    if a == b {
+    let left = a.to_lowercase();
+    let right = b.to_lowercase();
+    if left == right {
         return Err("原词与替换词不能相同".into());
     }
-    let conflict: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM keyword_rules WHERE id<>?1
-         AND (original IN (?2,?3) OR replacement IN (?2,?3)))",
-        params![id, a, b],
-        |r| r.get(0),
-    )?;
+    let conflict = list(tx)?.into_iter().any(|r| {
+        r.id != id && [r.original, r.replacement].iter().any(|v| {
+            let key = v.to_lowercase();
+            key == left || key == right
+        })
+    });
     if conflict {
         return Err("原词或替换词已被其他规则使用，包括已停用的规则".into());
     }
@@ -116,30 +118,53 @@ pub(super) struct Rules {
     by_first: HashMap<char, Vec<(String, String, bool)>>,
 }
 
-fn word(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
+// Keep offsets in the original text even when case conversion changes UTF-8 length.
+fn prefix_len(input: &str, pattern: &str) -> Option<usize> {
+    if pattern.is_ascii() && input.as_bytes().get(..pattern.len())
+        .is_some_and(|s| s.eq_ignore_ascii_case(pattern.as_bytes()))
+    {
+        return Some(pattern.len());
+    }
+    let mut expected = pattern.chars();
+    for (i, ch) in input.char_indices() {
+        for lower in ch.to_lowercase() {
+            if expected.next() != Some(lower) {
+                return None;
+            }
+        }
+        if expected.as_str().is_empty() {
+            return Some(i + ch.len_utf8());
+        }
+    }
+    None
 }
 
 impl Rules {
+    fn insert(&mut self, from: &str, to: String, reverse: bool) -> Result<()> {
+        let key = from.to_lowercase();
+        let ch = key.chars().next().ok_or("关键词不能为空")?;
+        let items = self.by_first.entry(ch).or_default();
+        if items.iter().any(|(s, _, _)| *s == key) {
+            return Err("关键词规则存在大小写冲突，请编辑或停用重复规则".into());
+        }
+        items.push((key, to, reverse));
+        Ok(())
+    }
+
+    fn sort(&mut self) {
+        for items in self.by_first.values_mut() {
+            items.sort_by_key(|(from, _, _)| std::cmp::Reverse(from.len()));
+        }
+    }
+
     pub fn load(c: &Connection) -> Result<Self> {
         let mut rules = Self::default();
         if enabled(c)? {
             for r in list(c)?.into_iter().filter(|r| r.enabled) {
-                for (from, to, reverse) in [
-                    (r.original.clone(), r.replacement.clone(), false),
-                    (r.replacement, r.original, true),
-                ] {
-                    let ch = from.chars().next().ok_or("关键词不能为空")?;
-                    rules
-                        .by_first
-                        .entry(ch)
-                        .or_default()
-                        .push((from, to, reverse));
-                }
+                rules.insert(&r.original, r.replacement.clone(), false)?;
+                rules.insert(&r.replacement, r.original, true)?;
             }
-            for items in rules.by_first.values_mut() {
-                items.sort_by_key(|(from, _, _)| std::cmp::Reverse(from.len()));
-            }
+            rules.sort();
         }
         Ok(rules)
     }
@@ -148,32 +173,48 @@ impl Rules {
         !self.by_first.is_empty()
     }
 
-    fn plain(&self, s: &str, reverse: bool, out: &mut String) {
-        let bytes = s.as_bytes();
+    pub(super) fn for_analysis(c: &Connection, brand: &str) -> Result<Self> {
+        let mut rules = Self::default();
+        let mut seen = std::collections::HashSet::new();
+        for r in list(c)? {
+            if seen.insert(r.original.to_lowercase()) {
+                rules.insert(&r.original, r.original.clone(), false)?;
+            }
+        }
+        if brand.len() >= 2 && seen.insert(brand.to_lowercase()) {
+            rules.insert(brand, brand.to_owned(), false)?;
+        }
+        rules.sort();
+        Ok(rules)
+    }
+
+    pub(super) fn matches(&self, s: &str, mut hit: impl FnMut(usize, usize, &str, bool)) {
         let mut end = 0;
         for (i, ch) in s.char_indices() {
             if i < end {
                 continue;
             }
-            let Some(items) = self.by_first.get(&ch) else {
+            let first = ch.to_lowercase().next().unwrap_or(ch);
+            let Some(items) = self.by_first.get(&first) else {
                 continue;
             };
             for (from, to, direction) in items {
-                if !s[i..].starts_with(from) {
-                    continue;
+                if let Some(len) = prefix_len(&s[i..], from) {
+                    end = i + len;
+                    hit(i, end, to, *direction);
+                    break;
                 }
-                let next = i + from.len();
-                if (i > 0 && word(bytes[i]) && word(bytes[i - 1]))
-                    || (next < bytes.len() && word(bytes[next - 1]) && word(bytes[next]))
-                {
-                    continue;
-                }
-                out.push_str(&s[end..i]);
-                out.push_str(if *direction == reverse { to } else { from });
-                end = next;
-                break;
             }
         }
+    }
+
+    fn plain(&self, s: &str, reverse: bool, out: &mut String) {
+        let mut end = 0;
+        self.matches(s, |i, next, to, direction| {
+            out.push_str(&s[end..i]);
+            out.push_str(if direction == reverse { to } else { &s[i..next] });
+            end = next;
+        });
         out.push_str(&s[end..]);
     }
 
@@ -559,7 +600,9 @@ mod tests {
         update(&c, id, Some(false))?;
         for (a, b) in [
             ("", "X"),
-            ("A", "A"),
+            ("A", "a"),
+            ("CLOUD", "X"),
+            ("X", "cloud"),
             ("Cloud", "X"),
             ("X", "星云"),
             ("星云", "X"),
@@ -606,7 +649,7 @@ mod tests {
         rules.apply(&mut view, false)?;
         assert_eq!(
             view["Cloud"],
-            "星云专业版，星云! OpenAI Cloud AI AI_2 Cloudy cloud"
+            "星云专业版，星云! OpenCloud AI Cloud AI Cloud AI_2 星云y 星云"
         );
         assert_eq!(
             view["text"],
@@ -623,7 +666,11 @@ mod tests {
         rules.apply(&mut view, false)?;
         assert_eq!(view, masked);
         rules.apply(&mut view, true)?;
-        assert_eq!(view, raw);
+        let mut canonical = raw;
+        canonical["Cloud"] = json!("Cloud Pro，Cloud! OpenAI AI AI_2 Cloudy Cloud");
+        assert_eq!(view, canonical);
+        assert_eq!(rules.text("myCLOUDpro CLOUD PRO", false), "my星云pro 星云专业版");
+        assert_eq!(rules.text("my星云pro 星云专业版", true), "myCloudpro Cloud Pro");
         let form = b"title=Cloud%20Pro&token=AI";
         let mime = "application/x-www-form-urlencoded";
         let masked = rules.body(mime, form, false)?.unwrap();
