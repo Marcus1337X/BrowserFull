@@ -614,9 +614,9 @@ export component Monitor inherits Window {
                     background: white; border-radius: 10px; border-width: 1px; border-color: #dcdde2;
                     Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 36px; background: #edf0f5; border-radius: 8px;
                         Label { x: 50px; font-size: 14px; text: root.show-domains ? "域名" : "原词或短语"; }
-                        Label { x: parent.width * .38; font-size: 14px; text: root.show-domains ? "页面数" : "次数"; }
-                        Label { x: parent.width * .50; font-size: 14px; text: root.show-domains ? "关系" : "类型"; }
-                        Label { x: parent.width * .66; font-size: 14px; text: root.show-domains ? "所属主域名" : "替换词"; }
+                        Label { x: parent.width * 0.38; font-size: 14px; text: root.show-domains ? "页面数" : "次数"; }
+                        Label { x: parent.width * 0.50; font-size: 14px; text: root.show-domains ? "关系" : "类型"; }
+                        Label { x: parent.width * 0.66; font-size: 14px; text: root.show-domains ? "所属主域名" : "替换词"; }
                     }
                     if root.analysis-rows.length == 0: Label { y: 37px; height: parent.height - 37px; horizontal-alignment: center;
                         color: #747982; text: root.analyzing ? "分析中，请稍候…" : root.domain-count == 0 ? "输入网址，开始自动分析" : "没有匹配的结果"; }
@@ -626,10 +626,10 @@ export component Monitor inherits Window {
                             height: 44px;
                             if !root.show-domains && row.rule-id == 0: CheckBox { x: 12px; width: 32px; checked: row.picked;
                                 toggled() => { root.pick-term(row.term,self.checked); } }
-                            Label { x: 50px; width: parent.width * .38 - 56px; text: row.term; }
-                            Label { x: parent.width * .38; width: parent.width * .11; text: row.count; }
-                            Label { x: parent.width * .50; width: parent.width * .15; color: #5b6475; text: row.category; font-size: 14px; }
-                            Label { x: parent.width * .66; width: parent.width * .34 - (root.show-domains ? 10px : 85px);
+                            Label { x: 50px; width: parent.width * 0.38 - 56px; text: row.term; }
+                            Label { x: parent.width * 0.38; width: parent.width * 0.11; text: row.count; }
+                            Label { x: parent.width * 0.50; width: parent.width * 0.15; color: #5b6475; text: row.category; font-size: 14px; }
+                            Label { x: parent.width * 0.66; width: parent.width * 0.34 - (root.show-domains ? 10px : 85px);
                                 text: row.detail; font-size: 14px; color: #52617c; }
                             if !root.show-domains: Button { x: parent.width - 80px; width: 76px; plain: true;
                                 caption: row.rule-id == 0 ? "添加" : "编辑";
