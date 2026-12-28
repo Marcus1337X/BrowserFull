@@ -11,7 +11,31 @@ CREATE INDEX IF NOT EXISTS event_request ON events(env,session,tab,request);
 CREATE TABLE IF NOT EXISTS flows(env INTEGER,name TEXT,steps TEXT,PRIMARY KEY(env,name));
 CREATE TABLE IF NOT EXISTS recording(env INTEGER PRIMARY KEY,enabled INTEGER);
 CREATE TABLE IF NOT EXISTS recording_changes(env INTEGER,at_us INTEGER,enabled INTEGER,PRIMARY KEY(env,at_us));
+CREATE TABLE IF NOT EXISTS logging_disabled(id INTEGER PRIMARY KEY CHECK(id=1));
+CREATE TRIGGER IF NOT EXISTS skip_operation_log BEFORE INSERT ON log
+ WHEN EXISTS(SELECT 1 FROM logging_disabled)
+ BEGIN SELECT RAISE(IGNORE); END;
+CREATE TRIGGER IF NOT EXISTS skip_tool_event BEFORE INSERT ON events
+ WHEN NEW.session IS NULL AND (NEW.event GLOB 'agent_browser_*' OR NEW.event='browserlite_debug')
+ AND EXISTS(SELECT 1 FROM logging_disabled)
+ BEGIN SELECT RAISE(IGNORE); END;
 ";
+
+pub(super) fn logging_disabled(c: &Connection) -> Result<bool> {
+    Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM logging_disabled)", [], |r| {
+        r.get(0)
+    })?)
+}
+
+pub(super) fn set_logging_disabled(c: &Connection, disabled: bool) -> Result<()> {
+    if disabled {
+        c.execute("INSERT OR IGNORE INTO logging_disabled VALUES(1)", [])?;
+    } else {
+        c.execute("DELETE FROM logging_disabled", [])?;
+    }
+    Ok(())
+}
+
 pub fn record(c: &Connection, id: i64, session: &str, event: &CdpEvent) -> Result<()> {
     let mut details = if event.method == "Network.requestWillBeSent" {
         let mut m = serde_json::Map::new();

@@ -423,6 +423,11 @@ fn invoke_inner(
             tx.commit()?;
             logged_args = Some(args);
         }
+        // Avoid serializing large snapshots for either log while disabled.
+        // SQLite also enforces the switch at write time across processes.
+        if events::logging_disabled(c)? {
+            return Ok(value);
+        }
         if !name.starts_with("agent_browser_clipboard_") {
             events::tool(c, n, name, logged_args.as_ref().unwrap_or(a), &value)?;
         }

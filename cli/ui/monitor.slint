@@ -192,6 +192,8 @@ export component Monitor inherits Window {
     callback load-mapping();
     callback toggle-mapping(bool);
     callback assign-port();
+    in-out property <bool> logging-disabled;
+    callback toggle-logging-disabled(bool);
     in-out property <bool> keywords-enabled;
     in property <[KeywordRow]> keyword-rules;
     in-out property <int> word-id;
@@ -487,6 +489,17 @@ export component Monitor inherits Window {
                                 disabled: root.mapping-preview == ""; fire => { root.copy(root.mapping-preview, "虚拟入口"); } }
                             Label { x: 24px; y: 248px; height: 24px; font-size: 13px; color: #636366;
                                 text: "分配后自动保存。关闭映射会保留已分配的入口。"; }
+                        }
+                        Rectangle {
+                            height: 92px;
+                            background: #ffffff; border-color: #dcdde2; border-width: 1px; border-radius: 12px;
+                            CheckBox {
+                                x: 24px; y: 14px; height: 32px; text: "禁用日志";
+                                checked <=> root.logging-disabled;
+                                toggled() => { root.toggle-logging-disabled(self.checked); }
+                            }
+                            Label { x: 24px; y: 50px; height: 24px; font-size: 14px; color: #636366;
+                                text: "所有环境停止新增操作日志和时间线中的工具调用记录。保留历史记录，不影响网络录制和抓包。"; }
                         }
                         Rectangle {
                             height: 156px + max(1, root.keyword-rules.length) * 46px;

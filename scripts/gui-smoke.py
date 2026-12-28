@@ -425,6 +425,16 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             click(width - 106, TOP + 68 + 218)
             wait(lambda: user.GetClipboardSequenceNumber() != previous)
             click(67, TOP + 68 + 98)
+            def logging_disabled():
+                with sqlite3.connect(db) as conn:
+                    return conn.execute("SELECT EXISTS(SELECT 1 FROM logging_disabled)").fetchone()[0]
+
+            assert not logging_disabled()
+            log_y = TOP + 68 + 288 + 18 + 30
+            click(67, log_y)
+            wait(logging_disabled)
+            click(67, log_y)
+            wait(lambda: not logging_disabled())
             click(first_tab, TOP / 2)
         with subprocess.Popen([exe, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               encoding="utf8") as mcp:

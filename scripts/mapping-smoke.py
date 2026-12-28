@@ -205,8 +205,18 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         with sqlite3.connect(db) as conn:
             conn.execute("INSERT INTO keyword_rules(original,replacement) VALUES('cross origin','星云链接')")
             conn.execute("INSERT INTO keyword_settings VALUES(1)")
+            conn.execute("INSERT INTO logging_disabled VALUES(1)")
+            history = conn.execute("SELECT seq FROM log ORDER BY seq").fetchall()
+            calls = conn.execute("SELECT seq FROM events WHERE session IS NULL ORDER BY seq").fetchall()
         check_keywords()
         with sqlite3.connect(db) as conn:
+            assert conn.execute("SELECT seq FROM log ORDER BY seq").fetchall() == history
+            assert conn.execute("SELECT seq FROM events WHERE session IS NULL ORDER BY seq").fetchall() == calls
+            conn.execute("DELETE FROM logging_disabled")
+        check_keywords()
+        with sqlite3.connect(db) as conn:
+            assert conn.execute("SELECT count(*) FROM log").fetchone()[0] > len(history)
+            assert conn.execute("SELECT count(*) FROM events WHERE session IS NULL").fetchone()[0] > len(calls)
             conn.execute("DELETE FROM keyword_settings")
         snap = call("agent_browser_snapshot", session=session)
         assert "cross origin" in str(snap), snap
