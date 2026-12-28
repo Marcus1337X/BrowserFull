@@ -127,9 +127,6 @@ pub(super) fn prepare(tools: &mut Vec<Value>) {
             if launch {
                 // Chrome cannot enforce launch containment before restoring a saved profile.
                 props.remove("allowedDomains");
-                props.get_mut("url").unwrap()["description"] = json!(
-                    "Pass the supplied URL unchanged. With URL mapping enabled, 127.0.0.1 ports 52000–60999 are virtual entries that may reach remote sites. They do not establish local-only access."
-                );
             }
             for key in LITE_DISABLED_ARGS {
                 props.remove(*key);

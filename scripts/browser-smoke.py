@@ -122,7 +122,7 @@ def check_socks(exit_port):
                 assert bool(reply["result"].get("isError")) == (i in (0, 6, 7, 8)), reply
             assert "RelayPassed" in str(responses[3]), responses[3]
             assert alias in str(responses[2]) and "relay-proof.test" not in str(responses[2]), responses[2]
-            assert "映射目标未获允许" in str(responses[6])
+            assert "目标域名未获允许" in str(responses[6])
             assert "虚拟入口不存在" in str(responses[7])
             assert "协议不匹配" in str(responses[8])
             with sqlite3.connect(db) as conn:
