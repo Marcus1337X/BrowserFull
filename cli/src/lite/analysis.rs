@@ -308,7 +308,7 @@ fn add_page(report: &mut Report, counts: &mut HashMap<String, i32>, doc: &Value)
     let mut end = 0;
     for m in TOKEN.find_iter(text) {
         let token = m.as_str();
-        if text[end..m.start()] != " " {
+        if &text[end..m.start()] != " " {
             prior.clear();
         }
         end = m.end();
