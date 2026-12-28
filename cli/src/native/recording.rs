@@ -747,6 +747,18 @@ fn ffmpeg_command() -> tokio::process::Command {
     cmd
 }
 
+/// `ffmpeg version 8.1` from the banner's first line, dropping the
+/// copyright notice that follows it.
+pub(crate) fn ffmpeg_banner(stdout: &str) -> Option<String> {
+    let first = stdout.lines().next()?.trim();
+    let version = first.split(" Copyright").next().unwrap_or(first).trim();
+    if version.is_empty() {
+        None
+    } else {
+        Some(version.to_string())
+    }
+}
+
 /// ffmpeg release that added `-fps_mode`. Older builds, such as 4.4 on
 /// Ubuntu 22.04, reject it while parsing arguments and only know `-vsync`.
 const FPS_MODE_MIN_VERSION: (u32, u32) = (5, 1);
@@ -756,7 +768,7 @@ const FPS_MODE_MIN_VERSION: (u32, u32) = (5, 1);
 /// Returns `None` for builds without a release number, such as
 /// `ffmpeg version N-112345-g1234abcd`.
 fn parse_ffmpeg_version(version_output: &str) -> Option<(u32, u32)> {
-    let banner = crate::doctor::ffmpeg::parse_version(version_output)?;
+    let banner = ffmpeg_banner(version_output)?;
     let rest = banner.strip_prefix("ffmpeg version ")?;
     let rest = rest.strip_prefix('n').unwrap_or(rest);
     let mut numbers = rest.split(|c: char| !c.is_ascii_digit());

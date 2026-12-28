@@ -658,15 +658,10 @@ impl View<'_> {
         if depth > 128 {
             return Err("关键词替换数据嵌套过深".into());
         }
-        let (main, warning) = s
-            .split_once("\n\nwarning: Chrome ")
-            .map_or((s, ""), |(main, _)| (main, &s[main.len()..]));
-        if main.trim_start().starts_with(['{', '[', '"']) {
-            if let Ok(mut json) = serde_json::from_str::<Value>(main) {
+        if s.trim_start().starts_with(['{', '[', '"']) {
+            if let Ok(mut json) = serde_json::from_str::<Value>(s) {
                 self.visit(&mut json, "", reverse, depth)?;
-                let mut result = json_strings(main, &json)?;
-                result.push_str(warning);
-                return Ok(result);
+                return json_strings(s, &json);
             }
         }
         if matches!(key, "postdata" | "body" | "requestbody" | "responsebody")

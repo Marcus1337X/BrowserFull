@@ -4151,6 +4151,7 @@ Examples:
         }
 
         // === Inspect ===
+        #[cfg(feature = "upstream-cli-tests")]
         "inspect" => {
             r##"
 agent-browser inspect - Open Chrome DevTools for the active page
@@ -4986,6 +4987,7 @@ Examples:
         }
 
         // === State ===
+        #[cfg(feature = "upstream-cli-tests")]
         "state" => {
             r##"
 agent-browser state - Manage browser state
@@ -5073,6 +5075,7 @@ Examples:
         }
 
         // === Install ===
+        #[cfg(feature = "upstream-cli-tests")]
         "install" => {
             r##"
 agent-browser install - Install browser binaries
@@ -5098,6 +5101,7 @@ Examples:
         }
 
         // === Upgrade ===
+        #[cfg(feature = "upstream-cli-tests")]
         "upgrade" => {
             r##"
 agent-browser upgrade - Upgrade to the latest version
@@ -5114,6 +5118,7 @@ Examples:
         }
 
         // === Doctor ===
+        #[cfg(feature = "upstream-cli-tests")]
         "doctor" => {
             r##"
 agent-browser doctor - Diagnose and repair your install
@@ -5155,6 +5160,7 @@ Examples:
         }
 
         // === Dashboard ===
+        #[cfg(feature = "upstream-cli-tests")]
         "dashboard" => {
             r##"
 agent-browser dashboard - Observability dashboard
@@ -5209,6 +5215,7 @@ Examples:
         }
 
         // === PiP ===
+        #[cfg(feature = "upstream-cli-tests")]
         "pip" => {
             r##"
 agent-browser pip - Watch the active session in a floating window
@@ -5247,6 +5254,7 @@ Examples:
         }
 
         // === Connect ===
+        #[cfg(feature = "upstream-cli-tests")]
         "connect" => {
             r##"
 agent-browser connect - Connect to a browser or WebDriver server via CDP, WebDriver BiDi, or WebDriver Classic
@@ -5313,6 +5321,7 @@ Examples:
         }
 
         // === Runtime streaming ===
+        #[cfg(feature = "upstream-cli-tests")]
         "stream" => {
             r##"
 agent-browser stream - Manage live WebSocket browser streaming
@@ -5570,6 +5579,7 @@ Examples:
 "##
         }
 
+        #[cfg(feature = "upstream-cli-tests")]
         "profiles" => {
             r##"
 agent-browser profiles - List available Chrome profiles
@@ -5590,6 +5600,7 @@ Examples:
 "##
         }
 
+        #[cfg(feature = "upstream-cli-tests")]
         "chat" => {
             r##"
 agent-browser chat - Natural language browser control via AI
@@ -5729,6 +5740,7 @@ Environment:
 "##
         }
 
+        #[cfg(feature = "upstream-cli-tests")]
         "skills" => {
             r##"
 agent-browser skills - List and retrieve bundled skill content
@@ -5770,6 +5782,7 @@ Environment:
 "##
         }
 
+        #[cfg(feature = "upstream-cli-tests")]
         "plugin" | "plugins" => {
             r##"
 agent-browser plugin - Manage configured plugins
@@ -5849,6 +5862,10 @@ Examples:
 }
 
 pub fn print_help() {
+    if env!("CARGO_BIN_NAME") == "BrowserFull" {
+        println!("BrowserFull.exe [--gui | --mcp | --prepare | --status | --version]");
+        return;
+    }
     println!(
         r#"
 agent-browser - fast browser automation CLI for AI agents
@@ -6320,7 +6337,6 @@ Environment:
   AGENT_BROWSER_ENABLE           Comma-separated built-in init script features (e.g. react-devtools)
   AGENT_BROWSER_HEADED           Show browser window (not headless)
   AGENT_BROWSER_NO_XVFB          Disable automatic Xvfb for headed mode on displayless Linux hosts
-  AGENT_BROWSER_NO_VERSION_CHECK Skip the outdated-Chrome CVE check (it fetches chromereleases.googleblog.com)
   AGENT_BROWSER_WEBGPU           Enable WebGPU (SwiftShader software Vulkan on Linux)
   AGENT_BROWSER_JSON             JSON output
   AGENT_BROWSER_ANNOTATE         Annotated screenshot with numbered labels and legend
@@ -6576,7 +6592,12 @@ fn format_state_show_text(data: &serde_json::Value) -> Option<String> {
 }
 
 pub fn print_version() {
-    println!("agent-browser {}", env!("CARGO_PKG_VERSION"));
+    let name = if env!("CARGO_BIN_NAME") == "BrowserFull" {
+        "BrowserFull"
+    } else {
+        "agent-browser"
+    };
+    println!("{name} {}", env!("CARGO_PKG_VERSION"));
 }
 
 #[cfg(test)]

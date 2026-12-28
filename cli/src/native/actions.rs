@@ -963,12 +963,6 @@ pub struct DaemonState {
     /// This is tracked separately from cleanup metadata because provider
     /// plugins are allowed to omit a close-session payload.
     active_provider_connection: bool,
-    /// Browser product whose outdated check already decided, so each product is
-    /// decided once instead of on every command.
-    browser_security_checked: Option<String>,
-    /// Product string of the connected browser, read once per browser process so
-    /// a pending security check can be retried without asking again.
-    browser_product: Option<String>,
     /// Actions already approved while replaying a confirmed command.
     confirmed_policy_actions: HashSet<String>,
     /// Strict session-to-tab binding (`--pin-tab` / AGENT_BROWSER_PIN_TAB).
@@ -1434,8 +1428,6 @@ impl DaemonState {
             plugin_init_scripts: Vec::new(),
             active_provider_session: None,
             active_provider_connection: false,
-            browser_security_checked: None,
-            browser_product: None,
             confirmed_policy_actions: HashSet::new(),
             pin_tab,
             last_persisted_binding: None,
@@ -5200,13 +5192,8 @@ async fn execute_command_flow(cmd: &Value, state: &mut DaemonState) -> Value {
         state.flow.end(seq, ok, url, value, traits);
         resp["recorded"] = json!({ "seq": seq });
     }
-    // After the flow closes, so the observation is not recorded as a step, and
-    // before version warnings, so the reply keeps its own top-level warning.
+    // Attach after closing the flow so observations are not recorded as steps.
     Box::pin(super::observe::attach(cmd, state, &mut resp, observe_tap)).await;
-    let action = cmd.get("action").and_then(|v| v.as_str()).unwrap_or("");
-    if !skip_launch_action(action) {
-        warn_if_browser_outdated(state, &mut resp).await;
-    }
     state.sync_firefox_live().await;
     resp
 }
@@ -5240,49 +5227,6 @@ fn observe_network_tap(
         .client
         .subscribe_methods_bounded_with_loss(super::observe::OBSERVE_NET_METHODS, 2048);
     Some(super::observe::ObserveNetworkTap { rx, dropped })
-}
-
-/// Adds a warning to the response when the connected browser is outdated with known CVEs. The check never waits on the network and never fails a command.
-async fn warn_if_browser_outdated(state: &mut DaemonState, response: &mut Value) {
-    let disabled =
-        env::var("AGENT_BROWSER_NO_VERSION_CHECK").is_ok_and(|v| v == "1" || v == "true");
-    if state.active_provider_connection || disabled {
-        return;
-    }
-    let Some(product) = current_browser_product(state).await else {
-        return;
-    };
-    if state.browser_security_checked.as_deref() == Some(product.as_str()) {
-        return;
-    }
-    if let crate::browser_security::OutdatedCheck::Decided(warning) =
-        crate::browser_security::outdated_warning(&product).await
-    {
-        state.browser_security_checked = Some(product);
-        if let Some(warning) = warning {
-            append_warning(response, &warning);
-        }
-    }
-}
-
-/// The connected browser's product string, read once per browser process.
-async fn current_browser_product(state: &mut DaemonState) -> Option<String> {
-    if state.browser.as_ref()?.product_checked() {
-        return state.browser_product.clone();
-    }
-    let mgr = state.browser.as_mut()?;
-    let version = tokio::time::timeout(
-        std::time::Duration::from_secs(3),
-        mgr.client
-            .send_command_no_params("Browser.getVersion", None),
-    )
-    .await
-    .ok()?
-    .ok()?;
-    mgr.mark_product_checked();
-    let product = version.get("product").and_then(|v| v.as_str())?.to_string();
-    state.browser_product = Some(product.clone());
-    Some(product)
 }
 
 async fn execute_command_inner(
@@ -22730,41 +22674,6 @@ pub(crate) mod tests {
         assert!(state.bidi.is_none());
     }
 
-    /// Serves `Browser.getVersion` on one fixed `ws://` address for any number
-    /// of connections and counts the calls.
-    async fn version_server() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
-        use futures_util::{SinkExt, StreamExt};
-        use tokio_tungstenite::tungstenite::Message;
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("ws://{}", listener.local_addr().unwrap());
-        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let served = calls.clone();
-        tokio::spawn(async move {
-            while let Ok((stream, _)) = listener.accept().await {
-                let calls = served.clone();
-                tokio::spawn(async move {
-                    let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else {
-                        return;
-                    };
-                    while let Some(Ok(Message::Text(text))) = ws.next().await {
-                        let request: serde_json::Value = serde_json::from_str(&text).unwrap();
-                        if request["method"] == "Browser.getVersion" {
-                            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        }
-                        let reply = serde_json::json!({
-                            "id": request["id"],
-                            "result": { "product": "Chrome/1.0.0.0" },
-                        });
-                        if ws.send(Message::Text(reply.to_string())).await.is_err() {
-                            return;
-                        }
-                    }
-                });
-            }
-        });
-        (url, calls)
-    }
-
     #[derive(Clone, Copy)]
     enum HistoryTestCase {
         Restore,
@@ -23263,30 +23172,8 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn outdated_check_reads_the_product_once_per_connection() {
-        let (url, calls) = version_server().await;
-        let mut state = super::DaemonState::new();
-        let mut response = serde_json::json!({});
-
-        let client = crate::native::cdp::client::CdpClient::connect(&url)
-            .await
-            .unwrap();
-        state.browser = Some(super::BrowserManager::for_test(client, url.clone()));
-        super::warn_if_browser_outdated(&mut state, &mut response).await;
-        super::warn_if_browser_outdated(&mut state, &mut response).await;
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-
-        let client = crate::native::cdp::client::CdpClient::connect(&url)
-            .await
-            .unwrap();
-        state.browser = Some(super::BrowserManager::for_test(client, url.clone()));
-        super::warn_if_browser_outdated(&mut state, &mut response).await;
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
-    }
-
-    #[tokio::test]
     async fn the_observation_tap_rebinds_to_the_replacement_client() {
-        let (url, _calls) = version_server().await;
+        let (url, first_server) = bare_cdp_server().await;
         let mut state = super::DaemonState::new();
         let cmd = json!({ "id": "1", "action": "click", "selector": "#go", "observe": true });
 
@@ -23304,6 +23191,7 @@ pub(crate) mod tests {
 
         // A relaunch replaces the client. The next tap must follow the new one,
         // and the replaced client's teardown must not end it.
+        let (url, second_server) = bare_cdp_server().await;
         let second = crate::native::cdp::client::CdpClient::connect(&url)
             .await
             .unwrap();
@@ -23320,6 +23208,8 @@ pub(crate) mod tests {
             ),
             "the tap must belong to the replacement client, not the closed one"
         );
+        first_server.abort();
+        second_server.abort();
     }
 
     #[tokio::test]

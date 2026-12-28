@@ -10,6 +10,7 @@ use std::process::{Command, Stdio};
 
 use super::helpers::which_path;
 use super::{Check, Status};
+use crate::native::recording::ffmpeg_banner as parse_version;
 
 /// Encoders `record` picks from the output extension, with the extension
 /// each one serves. Both come from the same build flags on every common
@@ -157,18 +158,6 @@ fn run_ffmpeg(binary: &Path, args: &[&str]) -> Option<String> {
         return None;
     }
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
-/// `ffmpeg version 8.1` from the banner's first line, dropping the
-/// copyright notice that follows it.
-pub(crate) fn parse_version(stdout: &str) -> Option<String> {
-    let first = stdout.lines().next()?.trim();
-    let version = first.split(" Copyright").next().unwrap_or(first).trim();
-    if version.is_empty() {
-        None
-    } else {
-        Some(version.to_string())
-    }
 }
 
 /// Encoder names from `ffmpeg -encoders`. Each entry is a flags column such

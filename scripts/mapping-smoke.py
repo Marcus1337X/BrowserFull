@@ -114,8 +114,7 @@ def json_text(result):
     for item in result.get("content", []):
         if item.get("type") == "text":
             try:
-                # The browser may append a version warning after the JSON value.
-                return json.loads(item["text"].partition("\n\nwarning: Chrome ")[0])
+                return json.loads(item["text"])
             except (TypeError, ValueError):
                 pass
     return None
@@ -230,6 +229,7 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
             snap = call("agent_browser_snapshot", session=session, includeUrls=True)
             text = json.dumps(snap, ensure_ascii=False)
             assert "星云链接" in text and "cross origin" not in text, snap
+            assert "agent-browser install" not in text and "warning: Chrome " not in text, snap
             assert "Supporting" in text and "wikipedia" not in text.lower(), snap
             variants = call("agent_browser_eval", session=session,
                             script="'preCROSS ORIGINs / Cross Origin / cross origincross origin'")

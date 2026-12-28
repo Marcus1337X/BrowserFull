@@ -927,7 +927,7 @@ fn resolve_prepared_nss_home(options: &LaunchOptions) -> Result<Option<PreparedN
 fn run_certutil(args: &[&str], action: &str) -> Result<(), String> {
     let output = Command::new("certutil").args(args).output().map_err(|e| {
         format!(
-            "Failed to {action}: could not run certutil ({e}). Run agent-browser install --with-deps, or install libnss3-tools on Debian/Ubuntu or nss-tools on RPM Linux."
+            "Failed to {action}: could not run certutil ({e})."
         )
     })?;
     if output.status.success() {
@@ -937,7 +937,7 @@ fn run_certutil(args: &[&str], action: &str) -> Result<(), String> {
     let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
     if detail.is_empty() {
         Err(format!(
-            "Failed to {action}: certutil exited with {}. Run agent-browser install --with-deps, or repair libnss3-tools on Debian/Ubuntu or nss-tools on RPM Linux.",
+            "Failed to {action}: certutil exited with {}.",
             output.status
         ))
     } else {
@@ -1095,8 +1095,7 @@ pub fn launch_chrome(
                  - agent-browser cache: {}\n  \
                  - System Chrome installations\n  \
                  - Puppeteer browser cache\n  \
-                 - Playwright browser cache\n\
-                 Run `agent-browser install` to download Chrome, or use --executable-path.",
+                 - Playwright browser cache.",
                 cache_dir.display()
             )
         })?,
@@ -1669,18 +1668,6 @@ pub fn find_chrome() -> Option<PathBuf> {
     // 1. Check Chrome downloaded by `agent-browser install`
     if let Some(p) = crate::install::find_installed_chrome() {
         return Some(p);
-    }
-
-    // If the cache directory exists but no Chrome was found, warn -- this
-    // likely means the cache is corrupted or the directory layout is unexpected.
-    let cache_dir = crate::install::get_browsers_dir();
-    if cache_dir.exists() {
-        let _ = writeln!(
-            std::io::stderr(),
-            "Warning: Chrome cache directory exists ({}) but no Chrome binary found inside. \
-             Falling back to system Chrome. Run `agent-browser install` to re-download.",
-            cache_dir.display()
-        );
     }
 
     // 2. Check system-installed Chrome

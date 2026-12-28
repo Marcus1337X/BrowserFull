@@ -923,10 +923,6 @@ pub struct BrowserManager {
     /// launch rules such as extension-forced headed mode. Meaningless for
     /// attached browsers (browser_process is None).
     headless: bool,
-    /// Whether the outdated-browser check already read this connection's
-    /// product. A reconnect builds a new manager, so even a reused CDP URL
-    /// is checked again.
-    product_checked: bool,
 }
 
 /// Stable machine-readable prefix for "the bound tab no longer exists"
@@ -1301,7 +1297,6 @@ impl BrowserManager {
                 bound_target_gone: None,
                 wedge_suspect: None,
                 headless,
-                product_checked: false,
             };
             if let Err(error) =
                 within_launch_deadline(deadline, manager.discover_and_attach_targets()).await
@@ -1598,7 +1593,6 @@ impl BrowserManager {
             bound_target_gone: None,
             wedge_suspect: None,
             headless: true,
-            product_checked: false,
         };
 
         let initialization = if direct_page {
@@ -2791,7 +2785,6 @@ impl BrowserManager {
             bound_target_gone: None,
             wedge_suspect: None,
             headless: true,
-            product_checked: false,
         }
     }
 
@@ -2824,10 +2817,6 @@ impl BrowserManager {
         });
     }
 
-    pub fn product_checked(&self) -> bool {
-        self.product_checked
-    }
-
     /// Seeds the strike a prior renderer timeout would have left behind, so
     /// tests can drive the timeout path without a real hung renderer.
     #[cfg(test)]
@@ -2838,10 +2827,6 @@ impl BrowserManager {
     #[cfg(test)]
     pub(crate) fn wedge_suspect(&self) -> Option<&str> {
         self.wedge_suspect.as_deref()
-    }
-
-    pub fn mark_product_checked(&mut self) {
-        self.product_checked = true;
     }
 
     /// Returns the Chrome debug server address as "host:port".
@@ -4393,7 +4378,6 @@ async fn initialize_lightpanda_manager(
             bound_target_gone: None,
             wedge_suspect: None,
             headless: true,
-            product_checked: false,
         };
 
         match discover_and_attach_lightpanda_targets(&mut manager, deadline).await {
@@ -4523,7 +4507,6 @@ async fn initialize_obscura_manager(
             bound_target_gone: None,
             wedge_suspect: None,
             headless: true,
-            product_checked: false,
         };
 
         match run_with_obscura_deadline(
@@ -6479,7 +6462,6 @@ mod tests {
             bound_target_gone: None,
             wedge_suspect: None,
             headless: true,
-            product_checked: false,
         }
     }
 
@@ -6542,7 +6524,6 @@ mod tests {
             bound_target_gone: None,
             wedge_suspect: None,
             headless: true,
-            product_checked: false,
         };
         manager.close().await.unwrap();
 

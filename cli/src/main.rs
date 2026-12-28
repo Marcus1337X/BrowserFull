@@ -1,10 +1,11 @@
 mod admission;
-mod browser_security;
 mod ca_bundle;
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 mod chat;
 mod color;
 mod commands;
 mod connection;
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 mod doctor;
 mod flags;
 mod install;
@@ -12,16 +13,19 @@ mod lite;
 mod mcp;
 mod native;
 mod output;
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 mod pip;
 mod plugins;
 mod poppy;
 mod read;
 mod session_files;
 mod session_settings;
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 mod skills;
 #[cfg(test)]
 mod test_utils;
 mod tls;
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 mod upgrade;
 mod validation;
 
@@ -46,13 +50,11 @@ use connection::{
     is_agent_browser_process, is_pid_alive, send_command, walk_daemons, DaemonOptions, Response,
 };
 use flags::{clean_args, parse_flags, Flags};
-use install::run_install;
 use output::{
     print_command_help, print_help, print_response_with_opts, print_version, OutputOptions,
 };
 #[cfg(test)]
 use session_settings::parse_proxy;
-use upgrade::run_upgrade;
 
 fn serialize_json_value(value: &serde_json::Value) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| {
@@ -1177,6 +1179,7 @@ fn read_dashboard_ready() -> Option<DashboardReady> {
 
 /// Port of the dashboard that is running right now, once its ready record shows
 /// the live process wrote it.
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 fn verified_dashboard_port() -> Option<u16> {
     let pid = fs::read_to_string(get_dashboard_pid_path())
         .ok()?
@@ -1449,6 +1452,7 @@ fn run_dashboard_start(port: u16, allowed_origins: Vec<String>, json_mode: bool)
     }
 }
 
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 fn exit_with_error(message: impl AsRef<str>, json_mode: bool) -> ! {
     if json_mode {
         print_json_error(message);
@@ -1490,6 +1494,7 @@ fn wait_for_dashboard_ready(
     }
 }
 
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 fn unverified_dashboard_message() -> String {
     "Dashboard is running, but its port could not be verified. Run 'agent-browser dashboard stop' and try again.".to_string()
 }
@@ -1497,6 +1502,7 @@ fn unverified_dashboard_message() -> String {
 /// Port of the running dashboard, starting one on `requested` when none runs.
 /// The port is only returned once the dashboard's ready record shows the live
 /// process bound it, so callers never load a port another process answers on.
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 fn ensure_dashboard_port(requested: u16) -> Result<u16, String> {
     if let Some(port) = verified_dashboard_port() {
         return Ok(port);
@@ -1536,6 +1542,7 @@ fn ensure_dashboard_port(requested: u16) -> Result<u16, String> {
 }
 
 /// Open a floating window that shows the active session live.
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 fn run_pip_open(port: Option<u16>, json_mode: bool) {
     if !cfg!(target_os = "macos") {
         let port = port.unwrap_or(pip::DEFAULT_DASHBOARD_PORT);
@@ -1589,6 +1596,7 @@ fn run_pip_open(port: Option<u16>, json_mode: bool) {
     }
 }
 
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 fn run_pip_stop(json_mode: bool) {
     let stopped = pip::stop();
     if json_mode {
@@ -1939,6 +1947,7 @@ fn validate_allowed_domains_flag(flags: &Flags, args: &[String]) -> Result<(), S
 
 /// Chat runs each tool call as a child CLI that sees only the environment, so
 /// the security flags given to `chat` are passed on that way.
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 fn forward_security_globals(flags: &Flags) {
     if let Some(domains) = flags.allowed_domains.as_deref() {
         env::set_var("AGENT_BROWSER_ALLOWED_DOMAINS", domains.join(","));
@@ -2158,20 +2167,23 @@ fn main() {
     }
 
     // Handle install separately
+    #[cfg(any(test, feature = "upstream-cli-tests"))]
     if clean.first().map(|s| s.as_str()) == Some("install") {
         let with_deps = args.iter().any(|a| a == "--with-deps" || a == "-d");
-        run_install(with_deps);
+        install::run_install(with_deps);
         return;
     }
 
     // Handle upgrade separately
+    #[cfg(any(test, feature = "upstream-cli-tests"))]
     if clean.first().map(|s| s.as_str()) == Some("upgrade") {
-        run_upgrade();
+        upgrade::run_upgrade();
         return;
     }
 
     // Handle doctor separately (doesn't need daemon; spawns its own scratch
     // session for the live launch test).
+    #[cfg(any(test, feature = "upstream-cli-tests"))]
     if clean.first().map(|s| s.as_str()) == Some("doctor") {
         let opts = doctor::DoctorOptions {
             offline: args.iter().any(|a| a == "--offline"),
@@ -2237,6 +2249,7 @@ fn main() {
     }
 
     // Handle pip subcommand
+    #[cfg(any(test, feature = "upstream-cli-tests"))]
     if clean.first().map(|s| s.as_str()) == Some("pip") {
         match pip::parse_pip_command(&clean[1..]) {
             Ok(pip::PipCommand::Stop) => run_pip_stop(flags.json),
@@ -2260,6 +2273,7 @@ fn main() {
     }
 
     // Handle skills command (doesn't need daemon)
+    #[cfg(any(test, feature = "upstream-cli-tests"))]
     if clean.first().map(|s| s.as_str()) == Some("skills") {
         skills::run_skills(&clean, flags.json);
         return;
@@ -2329,6 +2343,7 @@ fn main() {
     }
 
     // Handle chat command
+    #[cfg(any(test, feature = "upstream-cli-tests"))]
     if clean.first().map(|s| s.as_str()) == Some("chat") {
         let message = if clean.len() > 1 {
             Some(clean[1..].join(" "))
