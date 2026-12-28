@@ -239,7 +239,9 @@ impl View<'_> {
         };
         let mut result = format!("{prefix}?");
         for (i, part) in query.split('&').enumerate() {
-            if i != 0 { result.push('&'); }
+            if i != 0 {
+                result.push('&');
+            }
             let Some((key, value)) = part.split_once('=') else {
                 result.push_str(part);
                 continue;
@@ -252,8 +254,13 @@ impl View<'_> {
             };
             let name = name.to_ascii_lowercase();
             let name = name.strip_prefix("amp;").unwrap_or(&name);
-            if name.ends_with("token") || name.ends_with("secret") || name.ends_with("password")
-                || matches!(name, "authorization" | "cookie" | "api_key" | "apikey" | "signature" | "sig")
+            if name.ends_with("token")
+                || name.ends_with("secret")
+                || name.ends_with("password")
+                || matches!(
+                    name,
+                    "authorization" | "cookie" | "api_key" | "apikey" | "signature" | "sig"
+                )
             {
                 result.push_str(value);
             } else {
@@ -268,13 +275,20 @@ impl View<'_> {
     // surrounding parameter. Preserve original escapes and unrelated bytes.
     fn query_value(&self, raw: &str, reverse: bool) -> Result<String> {
         let input = raw.replace('+', " ");
-        let Ok(decoded) = urlencoding::decode(&input) else { return Ok(raw.to_owned()) };
-        if decoded.contains("://") || decoded.starts_with("//") { return Ok(raw.to_owned()); }
+        let Ok(decoded) = urlencoding::decode(&input) else {
+            return Ok(raw.to_owned());
+        };
+        if decoded.contains("://") || decoded.starts_with("//") {
+            return Ok(raw.to_owned());
+        }
         let mut hits = Vec::new();
-        self.rules.matches(&decoded, |start, end, to, direction, rule_id| {
-            hits.push((start, end, to.to_owned(), direction, rule_id));
-        });
-        if hits.is_empty() { return Ok(raw.to_owned()); }
+        self.rules
+            .matches(&decoded, |start, end, to, direction, rule_id| {
+                hits.push((start, end, to.to_owned(), direction, rule_id));
+            });
+        if hits.is_empty() {
+            return Ok(raw.to_owned());
+        }
         let mut out = String::new();
         let mut cursor = 0;
         let mut offset = 0;
@@ -284,50 +298,80 @@ impl View<'_> {
             let mut bounds = [0, 0];
             for (pos, target) in [start, end].into_iter().enumerate() {
                 while index < target {
-                    offset += if bytes[offset] == b'%' && bytes.get(offset+1..offset+3)
-                        .is_some_and(|b| b.iter().all(u8::is_ascii_hexdigit)) { 3 } else { 1 };
+                    offset += if bytes[offset] == b'%'
+                        && bytes
+                            .get(offset + 1..offset + 3)
+                            .is_some_and(|b| b.iter().all(u8::is_ascii_hexdigit))
+                    {
+                        3
+                    } else {
+                        1
+                    };
                     index += 1;
                 }
                 bounds[pos] = offset;
             }
-            let [a,b] = bounds;
-            if a < cursor {continue;}
-            let suffix = raw[b..].strip_prefix('~').and_then(|s|s.split_once('~'))
-                .and_then(|(id,_)|id.parse::<i64>().ok().map(|n|(n,id.len()+2)));
+            let [a, b] = bounds;
+            if a < cursor {
+                continue;
+            }
+            let suffix = raw[b..]
+                .strip_prefix('~')
+                .and_then(|s| s.split_once('~'))
+                .and_then(|(id, _)| id.parse::<i64>().ok().map(|n| (n, id.len() + 2)));
             if direction {
                 if let Some((id, size)) = suffix {
-                    let original: Option<String> = self.c.query_row(
-                        "SELECT raw FROM keyword_url_forms WHERE id=? AND rule_id=?", params![id,rule_id], |r|r.get(0)
-                    ).optional()?;
+                    let original: Option<String> = self
+                        .c
+                        .query_row(
+                            "SELECT raw FROM keyword_url_forms WHERE id=? AND rule_id=?",
+                            params![id, rule_id],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
                     if let Some(form) = original {
                         let unescaped = form.replace('+', " ");
                         if urlencoding::decode(&unescaped)?.to_lowercase() == to.to_lowercase() {
                             out.push_str(&raw[cursor..a]);
-                            if reverse { out.push_str(&form); } else { out.push_str(&raw[a..b+size]); }
-                            cursor = b+size;
+                            if reverse {
+                                out.push_str(&form);
+                            } else {
+                                out.push_str(&raw[a..b + size]);
+                            }
+                            cursor = b + size;
                             continue;
                         }
                     }
                 }
             }
-            if direction != reverse {continue;}
+            if direction != reverse {
+                continue;
+            }
             out.push_str(&raw[cursor..a]);
             out.push_str(&urlencoding::encode(&to));
             if !reverse {
                 let form = &raw[a..b];
-                let id: i64 = match self.c.query_row(
-                    "SELECT id FROM keyword_url_forms WHERE rule_id=? AND raw=?",
-                    params![rule_id, form], |r| r.get(0)
-                ).optional()? {
+                let id: i64 = match self
+                    .c
+                    .query_row(
+                        "SELECT id FROM keyword_url_forms WHERE rule_id=? AND raw=?",
+                        params![rule_id, form],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                {
                     Some(id) => id,
                     None => {
-                        self.c.execute("INSERT INTO keyword_url_forms(rule_id,raw) VALUES(?,?)", params![rule_id,form])?;
+                        self.c.execute(
+                            "INSERT INTO keyword_url_forms(rule_id,raw) VALUES(?,?)",
+                            params![rule_id, form],
+                        )?;
                         self.c.last_insert_rowid()
                     }
                 };
                 out.push_str(&format!("~{id}~"));
             }
-            cursor=b;
+            cursor = b;
         }
         out.push_str(&raw[cursor..]);
         Ok(out)
@@ -344,13 +388,22 @@ impl View<'_> {
         for m in PROTECTED.find_iter(s) {
             self.rules.plain(&s[end..m.start()], reverse, &mut out);
             let part = m.as_str();
-            if part.starts_with("<!--") || part.get(..7).is_some_and(|v| v.eq_ignore_ascii_case("<script"))
-                || part.get(..6).is_some_and(|v| v.eq_ignore_ascii_case("<style")) {
+            if part.starts_with("<!--")
+                || part
+                    .get(..7)
+                    .is_some_and(|v| v.eq_ignore_ascii_case("<script"))
+                || part
+                    .get(..6)
+                    .is_some_and(|v| v.eq_ignore_ascii_case("<style"))
+            {
                 out.push_str(part);
             } else if part.starts_with('<') {
-                static ATTR: LazyLock<Regex> = LazyLock::new(|| Regex::new(
-                    r#"(?i)\s(?:href|src|action|formaction)\s*=\s*(?:"([^"]*)"|'([^']*)')"#
-                ).unwrap());
+                static ATTR: LazyLock<Regex> = LazyLock::new(|| {
+                    Regex::new(
+                        r#"(?i)\s(?:href|src|action|formaction)\s*=\s*(?:"([^"]*)"|'([^']*)')"#,
+                    )
+                    .unwrap()
+                });
                 let mut pos = 0;
                 for attr in ATTR.captures_iter(part) {
                     let url = attr.get(1).or_else(|| attr.get(2)).unwrap();
@@ -541,7 +594,20 @@ impl View<'_> {
                     });
                 for (field, child) in map {
                     let field = field.to_ascii_lowercase();
-                    if matches!(field.as_str(), "url" | "urls" | "href" | "src" | "location" | "referer" | "referrer" | "documenturl" | "requesturl" | "responseurl" | "redirecturl") {
+                    if matches!(
+                        field.as_str(),
+                        "url"
+                            | "urls"
+                            | "href"
+                            | "src"
+                            | "location"
+                            | "referer"
+                            | "referrer"
+                            | "documenturl"
+                            | "requesturl"
+                            | "responseurl"
+                            | "redirecturl"
+                    ) {
                         self.url_field(child, reverse)?;
                         continue;
                     }
@@ -782,7 +848,7 @@ mod tests {
         assert!(masked.starts_with("https://example.org/Wikipedia?appeal=Supporting%"));
         assert!(masked.ends_with("&token=Wikipedia&x=a+b#Wikipedia"));
         assert_eq!(masked.matches('~').count(), 6);
-        assert_eq!(view["text"],format!("- link [url={masked}]"));
+        assert_eq!(view["text"], format!("- link [url={masked}]"));
         let once = view.clone();
         rules.apply(&mut view, false)?;
         assert_eq!(view, once);

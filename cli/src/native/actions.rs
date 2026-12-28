@@ -17112,8 +17112,15 @@ async fn handle_getbyrole(cmd: &Value, state: &mut DaemonState) -> Result<Value,
         return handle_presentational_getbyrole(cmd, state, role, name, exact, index).await;
     }
 
-    let (backend_node_id, actual_name, current_loader) =
-        resolve_ax_role_target(state, role, name, exact, index, cmd["liteFoldLocator"] == true).await?;
+    let (backend_node_id, actual_name, current_loader) = resolve_ax_role_target(
+        state,
+        role,
+        name,
+        exact,
+        index,
+        cmd["liteFoldLocator"] == true,
+    )
+    .await?;
 
     let ref_num = state.ref_map.next_ref_num();
     let temp_ref = format!("e{}", ref_num);
@@ -17204,7 +17211,9 @@ fn match_ax_role(
 
         let node_name = super::element::extract_ax_string(&node.name);
         let name_matches = match name {
-            Some(target_name) if exact && fold => normalize_ws(&node_name).to_lowercase() == normalize_ws(target_name).to_lowercase(),
+            Some(target_name) if exact && fold => {
+                normalize_ws(&node_name).to_lowercase() == normalize_ws(target_name).to_lowercase()
+            }
             Some(target_name) if exact => normalize_ws(&node_name) == normalize_ws(target_name),
             Some(target_name) => normalize_ws(&node_name)
                 .to_lowercase()
@@ -17348,19 +17357,22 @@ fn semantic_locator_body(strategy: &str, value: &str, exact: bool, fold: bool) -
                 if (matches(call(el, 'getAttribute', 'placeholder'))) return el;
             }
             return null;
-            "#.to_string(),
+            "#
+        .to_string(),
         "alttext" => r#"
             for (const el of all) {
                 if (matches(call(el, 'getAttribute', 'alt'))) return el;
             }
             return null;
-            "#.to_string(),
+            "#
+        .to_string(),
         "title" => r#"
             for (const el of all) {
                 if (matches(call(el, 'getAttribute', 'title'))) return el;
             }
             return null;
-            "#.to_string(),
+            "#
+        .to_string(),
         "testid" => format!(
             r#"
             for (const el of all) {{

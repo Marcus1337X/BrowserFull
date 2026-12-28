@@ -254,7 +254,9 @@ fn invoke_inner(
             let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             mask_management(&tx, &mut data)?;
             if a["action"] != "proxy_parse" {
-                keywords::Rules::load(&tx)?.view(&tx).apply(&mut data, false)?;
+                keywords::Rules::load(&tx)?
+                    .view(&tx)
+                    .apply(&mut data, false)?;
             }
             tx.commit()?;
             return Ok(response(data, false));
@@ -303,7 +305,9 @@ fn invoke_inner(
             mapping::Filters::load(&tx)?.outbound(&tx, env, &mut data)?;
         }
         if data.get("state").is_some() || data.get("environments").is_some() {
-            keywords::Rules::load(&tx)?.view(&tx).apply(&mut data, false)?;
+            keywords::Rules::load(&tx)?
+                .view(&tx)
+                .apply(&mut data, false)?;
         }
         id = data["id"].as_i64();
         if let Some(env) = id.or_else(|| a["id"].as_i64()) {
@@ -386,7 +390,10 @@ fn invoke_inner(
         }
         launch(&tx, n, &current, owner.unwrap_or(pid))?;
         if fold_locator {
-            OPTIONS.with(|v| v.borrow_mut().push(("BROWSERLITE_FOLD_LOCATOR".into(), "1".into())));
+            OPTIONS.with(|v| {
+                v.borrow_mut()
+                    .push(("BROWSERLITE_FOLD_LOCATOR".into(), "1".into()))
+            });
         }
         if let Err(err) = tx.commit() {
             OPTIONS.with(|v| v.borrow_mut().clear());
@@ -525,7 +532,9 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
         let mut data = json!({"id":id,"network":report,"observed":observed});
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         mask_profile(&tx, &mut data)?;
-        keywords::Rules::load(&tx)?.view(&tx).apply(&mut data, false)?;
+        keywords::Rules::load(&tx)?
+            .view(&tx)
+            .apply(&mut data, false)?;
         tx.commit()?;
         return Ok(response(data, false));
     }
@@ -619,7 +628,9 @@ pub fn dispatch(p: &Value, call: impl Fn(&Value) -> std::result::Result<Value, S
             if let Some((id, _)) = select(&tx, &target)? {
                 mapping::Filters::load(&tx)?.outbound(&tx, id, &mut error)?;
             } else {
-                keywords::Rules::load(&tx)?.view(&tx).apply(&mut error, false)?;
+                keywords::Rules::load(&tx)?
+                    .view(&tx)
+                    .apply(&mut error, false)?;
             }
             tx.commit()?;
             Ok(())

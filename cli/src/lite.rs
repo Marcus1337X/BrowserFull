@@ -15,7 +15,11 @@ pub fn root() -> PathBuf {
 }
 
 fn screenshots_disabled(c: &Connection) -> Result<bool> {
-    Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM screenshots_disabled)", [], |r| r.get(0))?)
+    Ok(c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM screenshots_disabled)",
+        [],
+        |r| r.get(0),
+    )?)
 }
 
 pub(crate) fn hide_screenshots() -> Result<bool> {

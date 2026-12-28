@@ -67,7 +67,8 @@ impl Filters {
             None
         };
         let changed =
-            self.words.view(c)
+            self.words
+                .view(c)
                 .body(mime_type(meta), mapped.as_deref().unwrap_or(bytes), false)?;
         Ok(changed.or(mapped))
     }

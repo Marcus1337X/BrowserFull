@@ -2359,7 +2359,8 @@ fn main() {
         }
     };
     // This marker belongs to this CLI call, never to the long-lived daemon.
-    if env::var_os("BROWSERLITE_ENV").is_some() && env::var_os("BROWSERLITE_FOLD_LOCATOR").is_some() {
+    if env::var_os("BROWSERLITE_ENV").is_some() && env::var_os("BROWSERLITE_FOLD_LOCATOR").is_some()
+    {
         cmd["liteFoldLocator"] = json!(true);
     }
     // Handle close --all: close all active sessions

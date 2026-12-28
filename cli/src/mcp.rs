@@ -899,11 +899,19 @@ pub(crate) fn uses_screenshot(name: &str, args: &Value) -> bool {
     match name {
         TOOL_SCREENSHOT | TOOL_DIFF_SCREENSHOT => true,
         TOOL_DIFF_URL => args["screenshot"] == true,
-        TOOL_BATCH => args["commands"].as_array().into_iter().flatten().any(|step| {
-            step[0] == "screenshot" || (step[0] == "diff" && (step[1] == "screenshot"
-                || (step[1] == "url" && step.as_array().is_some_and(|items|
-                    items.iter().skip(4).any(|item| item == "--screenshot")))))
-        }),
+        TOOL_BATCH => args["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|step| {
+                step[0] == "screenshot"
+                    || (step[0] == "diff"
+                        && (step[1] == "screenshot"
+                            || (step[1] == "url"
+                                && step.as_array().is_some_and(|items| {
+                                    items.iter().skip(4).any(|item| item == "--screenshot")
+                                }))))
+            }),
         _ => false,
     }
 }
@@ -912,7 +920,9 @@ fn list_tools(params: Option<&Value>, config: &McpConfig) -> Result<Value, Proto
     let mut tools = tools_for_config(config);
     if crate::lite::enabled() {
         lite_groups::prepare(&mut tools);
-        if crate::lite::hide_screenshots().map_err(|e| ProtocolError::invalid_params(e.to_string()))? {
+        if crate::lite::hide_screenshots()
+            .map_err(|e| ProtocolError::invalid_params(e.to_string()))?
+        {
             tools.retain(|t| t["name"] != TOOL_SCREENSHOT && t["name"] != TOOL_DIFF_SCREENSHOT);
             if let Some(diff) = tools.iter_mut().find(|t| t["name"] == TOOL_DIFF_URL) {
                 diff["description"] = json!("Compare text snapshots of two URLs.");

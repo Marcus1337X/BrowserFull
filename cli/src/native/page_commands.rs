@@ -217,7 +217,9 @@ async fn wait(page: &mut Page<'_>, cmd: &Value, timeout_ms: u64) -> Result<Value
     if let Some(text) = field("text") {
         let needle = serde_json::to_string(text).unwrap_or_default();
         let expression = if cmd["liteFoldLocator"] == true {
-            format!("(document.body.innerText || '').toLowerCase().includes({needle}.toLowerCase())")
+            format!(
+                "(document.body.innerText || '').toLowerCase().includes({needle}.toLowerCase())"
+            )
         } else {
             format!("(document.body.innerText || '').includes({needle})")
         };
