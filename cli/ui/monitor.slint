@@ -417,11 +417,13 @@ export component Monitor inherits Window {
                     padding-left: 24px; spacing: 8px; alignment: start;
                     for item[i] in ["连接", "配置"]: Rectangle {
                         width: 80px;
-                        Label { text: item; horizontal-alignment: center; font-size: 15px;
+                        Label { width: parent.width; height: parent.height;
+                            text: item; horizontal-alignment: center; font-size: 15px;
                             font-weight: root.settings-tab == i ? 600 : 400;
                             color: root.settings-tab == i ? #0965b8 : sub.has-hover ? #20232a : #676c75; }
                         if root.settings-tab == i: Rectangle {
-                            width: 36px; height: 3px; y: parent.height - self.height;
+                            width: 36px; height: 3px;
+                            x: (parent.width - self.width) / 2; y: parent.height - self.height;
                             background: #087af2; border-radius: 2px;
                         }
                         sub := TouchArea { mouse-cursor: pointer; clicked => {
