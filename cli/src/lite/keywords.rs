@@ -52,19 +52,6 @@ pub(super) fn list(c: &Connection) -> Result<Vec<Rule>> {
 }
 
 pub(super) fn save(c: &mut Connection, id: i32, original: &str, replacement: &str) -> Result<()> {
-    save_all(c, &[(id, original, replacement)])
-}
-
-pub(super) fn save_all(c: &mut Connection, rows: &[(i32, &str, &str)]) -> Result<()> {
-    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    for &(id, original, replacement) in rows {
-        save_row(&tx, id, original, replacement).map_err(|e| format!("{original} · {e}"))?;
-    }
-    tx.commit()?;
-    Ok(())
-}
-
-fn save_row(tx: &Connection, id: i32, original: &str, replacement: &str) -> Result<()> {
     let (a, b) = (original.trim(), replacement.trim());
     if a.is_empty() || b.is_empty() {
         return Err("请填写原词和替换词".into());
@@ -74,7 +61,8 @@ fn save_row(tx: &Connection, id: i32, original: &str, replacement: &str) -> Resu
     if left == right {
         return Err("原词与替换词不能相同".into());
     }
-    let conflict = list(tx)?.into_iter().any(|r| {
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let conflict = list(&tx)?.into_iter().any(|r| {
         r.id != id
             && [r.original, r.replacement].iter().any(|v| {
                 let key = v.to_lowercase();
@@ -96,6 +84,7 @@ fn save_row(tx: &Connection, id: i32, original: &str, replacement: &str) -> Resu
     {
         return Err("该规则已删除".into());
     }
+    tx.commit()?;
     Ok(())
 }
 
@@ -177,22 +166,7 @@ impl Rules {
         !self.by_first.is_empty()
     }
 
-    pub(super) fn for_analysis(c: &Connection, brand: &str) -> Result<Self> {
-        let mut rules = Self::default();
-        let mut seen = std::collections::HashSet::new();
-        for r in list(c)? {
-            if seen.insert(r.original.to_lowercase()) {
-                rules.insert(&r.original, r.original.clone(), false)?;
-            }
-        }
-        if brand.len() >= 2 && seen.insert(brand.to_lowercase()) {
-            rules.insert(brand, brand.to_owned(), false)?;
-        }
-        rules.sort();
-        Ok(rules)
-    }
-
-    pub(super) fn matches(&self, s: &str, mut hit: impl FnMut(usize, usize, &str, bool)) {
+    fn matches(&self, s: &str, mut hit: impl FnMut(usize, usize, &str, bool)) {
         let mut end = 0;
         for (i, ch) in s.char_indices() {
             if i < end {

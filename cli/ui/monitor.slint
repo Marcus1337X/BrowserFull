@@ -8,7 +8,6 @@ export struct Profile {
 }
 export struct Entry { time: string, tool: string, bad: bool }
 export struct Client { name: string, command: string, connected: bool }
-export struct AnalysisRow { term: string, count: int, detail: string, category: string, rule-id: int, picked: bool }
 export struct KeywordRow { id: int, original: string, replacement: string, active: bool }
 component Label inherits Text {
     font-size: 16px; color: #1d1d1f; vertical-alignment: center; overflow: elide;
@@ -154,7 +153,7 @@ component LogRow inherits Rectangle {
 }
 export component Monitor inherits Window {
     icon: @image-url("art/browserlite.png");
-    title: !ready ? "BrowserLite  ·  环境监视器" : analyzing ? "BrowserLite  ·  正在分析" : "BrowserLite  ·  就绪";
+    title: ready ? "BrowserLite  ·  就绪" : "BrowserLite  ·  环境监视器";
     preferred-width: 1040px; preferred-height: 780px;
     min-width: 820px; min-height: 560px;
     no-frame: true; background: transparent;
@@ -190,27 +189,6 @@ export component Monitor inherits Window {
     in-out property <bool> mapping-enabled;
     in-out property <string> mapping-preview;
     private property <int> settings-tab: 0;
-    in-out property <string> analysis-url;
-    in-out property <bool> analyzing;
-    in-out property <int> analysis-progress;
-    in-out property <string> analysis-note: "自动打开网址并滚动页面。仅分析本次实际显示的网页，结束后销毁临时环境。";
-    in-out property <bool> analysis-error;
-    in-out property <bool> show-domains;
-    in-out property <bool> hide-configured;
-    in-out property <int> analysis-sort;
-    in-out property <string> analysis-search;
-    in property <[AnalysisRow]> analysis-rows;
-    in property <int> term-count;
-    in property <int> domain-count;
-    in property <int> picked-count;
-    in-out property <[KeywordRow]> batch-terms;
-    callback analyze();
-    callback cancel-analysis();
-    callback clear-analysis();
-    callback filter-report();
-    callback pick-term(string,bool);
-    callback open-batch();
-    callback save-batch();
     callback load-mapping();
     callback toggle-mapping(bool);
     callback assign-port();
@@ -456,7 +434,7 @@ export component Monitor inherits Window {
                 Rule { y: parent.height - 1px; }
                 HorizontalLayout {
                     padding-left: 24px; spacing: 8px; alignment: start;
-                    for item[i] in ["连接", "配置", "网站分析"]: Rectangle {
+                    for item[i] in ["连接", "配置"]: Rectangle {
                         width: 80px;
                         Label { width: parent.width; height: parent.height;
                             text: item; horizontal-alignment: center; font-size: 15px;
@@ -470,7 +448,7 @@ export component Monitor inherits Window {
                         sub := TouchArea { mouse-cursor: pointer; clicked => {
                             if i != root.settings-tab {
                                 root.settings-tab = i;
-                                if i != 0 { root.load-mapping(); }
+                                if i == 1 { root.load-mapping(); }
                             }
                         } }
                     }
@@ -575,75 +553,6 @@ export component Monitor inherits Window {
                         }
                     }
                 }
-            }
-            if root.settings-tab == 2: Rectangle {
-                y: 44px; height: parent.height - 44px;
-                Rectangle {
-                    x: 24px; y: 16px; width: parent.width - 48px; height: 104px;
-                    border-radius: 12px; background: white; border-width: 1px; border-color: #dcdde2;
-                    Field { x: 8px; y: 6px; width: parent.width - 230px; caption: "目标网址";
-                        hint: "example.com 或完整网址"; value <=> root.analysis-url; locked: root.analyzing; }
-                    Button { x: parent.width - 210px; y: 15px; width: 104px; primary: true;
-                        caption: root.analyzing ? "取消分析" : "开始分析"; danger: root.analyzing;
-                        disabled: !root.analyzing && root.analysis-url == "";
-                        fire => { if root.analyzing { root.cancel-analysis(); } else { root.analyze(); } } }
-                    Button { x: parent.width - 96px; y: 15px; caption: "清空"; width: 80px;
-                        disabled: root.analyzing; fire => { root.clear-analysis(); } }
-                    Label { x: 22px; y: 55px; width: parent.width - 44px; height: 28px; font-size: 14px;
-                        color: root.analysis-error ? #bc3830 : #565b64; text: root.analysis-note; }
-                    Rectangle { x: 22px; y: 89px; width: parent.width - 44px; height: 4px; background: #edeff4; border-radius: 2px;
-                        Rectangle { x: 0; width: parent.width * root.analysis-progress / 100; background: #087af2; border-radius: 2px; } }
-                }
-                HorizontalLayout {
-                    x: 24px; y: 128px; height: 48px; width: parent.width - 48px; spacing: 10px;
-                    Button { width: 130px; caption: "高频关键词  " + root.term-count; primary: !root.show-domains;
-                        fire => { root.show-domains = false; root.analysis-search = ""; root.filter-report(); } }
-                    Button { width: 128px; caption: "页面域名  " + root.domain-count; primary: root.show-domains;
-                        fire => { root.show-domains = true; root.analysis-search = ""; root.filter-report(); } }
-                    Rectangle { horizontal-stretch: 1; height: 33px; background: #ffffff; border-radius: 7px; border-width: 1px; border-color: #dcdde2;
-                        if root.analysis-search == "": Label { x: 10px; font-size: 14px; color: #83858d; text: "搜索结果"; }
-                        TextInput { x: 10px; width: parent.width - 20px; text <=> root.analysis-search; single-line: true;
-                            vertical-alignment: center; edited => { root.filter-report(); } }
-                    }
-                    if !root.show-domains: CheckBox { text: "隐藏已配置"; checked <=> root.hide-configured; toggled() => { root.filter-report(); } }
-                    ComboBox { width: 135px; height: 33px; current-index <=> root.analysis-sort;
-                        model: ["推荐排序","次数从高到低","按名称排序"]; selected(s) => { root.filter-report(); } }
-                }
-                Rectangle {
-                    x: 24px; y: 182px; width: parent.width - 48px; height: parent.height - self.y - 66px;
-                    background: white; border-radius: 10px; border-width: 1px; border-color: #dcdde2;
-                    Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 36px; background: #edf0f5; border-radius: 8px;
-                        Label { x: 50px; font-size: 14px; text: root.show-domains ? "域名" : "核心关键词"; }
-                        Label { x: parent.width * 0.38; font-size: 14px; text: root.show-domains ? "页面数" : "次数"; }
-                        Label { x: parent.width * 0.50; font-size: 14px; text: root.show-domains ? "关系" : "类型"; }
-                        Label { x: parent.width * 0.66; font-size: 14px; text: root.show-domains ? "所属主域名" : "替换词"; }
-                    }
-                    if root.analysis-rows.length == 0: Label { y: 37px; height: parent.height - 37px; horizontal-alignment: center;
-                        color: #747982; text: root.analyzing ? "分析中，请稍候…" : root.domain-count == 0 ? "输入网址，开始自动分析" : "没有匹配的结果"; }
-                    if root.analysis-rows.length > 0: ListView {
-                        x: 1px; y: 37px; width: parent.width - 2px; height: parent.height - 40px;
-                        for row in root.analysis-rows: Rectangle {
-                            height: 44px;
-                            if !root.show-domains && row.rule-id == 0: CheckBox { x: 12px; width: 32px; checked: row.picked;
-                                toggled() => { root.pick-term(row.term,self.checked); } }
-                            Label { x: 50px; width: parent.width * 0.38 - 56px; text: row.term; }
-                            Label { x: parent.width * 0.38; width: parent.width * 0.11; text: row.count; }
-                            Label { x: parent.width * 0.50; width: parent.width * 0.15; color: #5b6475; text: row.category; font-size: 14px; }
-                            Label { x: parent.width * 0.66; width: parent.width * 0.34 - (root.show-domains ? 10px : 85px);
-                                text: row.detail; font-size: 14px; color: #52617c; }
-                            if !root.show-domains: Button { x: parent.width - 80px; width: 76px; plain: true;
-                                caption: row.rule-id == 0 ? "添加" : "编辑";
-                                fire => { root.edit-rule(row.rule-id,row.term,row.detail,false); } }
-                            Rule { y: parent.height - 1px; }
-                        }
-                    }
-                }
-                Label { x: 26px; y: parent.height - 56px; height: 42px; width: parent.width - 218px; font-size: 13px; color: #636366;
-                    text: root.show-domains ? "只统计成功显示内容的网页，不统计资源、接口及未打开的链接。" :
-                          root.keywords-enabled ? "已开启关键词替换。保存的规则对所有环境生效。" : "关键词替换已关闭。保存后可在「配置」中开启。"; }
-                if !root.show-domains: Button { x: parent.width - 186px; y: parent.height - 51px; width: 162px;
-                    caption: "批量添加（" + root.picked-count + "）"; primary: true; disabled: root.picked-count == 0;
-                    fire => { root.open-batch(); } }
             }
             if root.settings-tab == 0: VerticalLayout {
                 y: 44px; height: parent.height - 44px;
@@ -770,29 +679,6 @@ export component Monitor inherits Window {
     if root.dialog != 0: Rectangle {
         border-radius: 13px; background: root.dialog == 5 ? transparent : #14213838;
         TouchArea { clicked => { root.dismiss(); } }
-        if root.dialog == 9: Rectangle {
-            width: 610px; height: min(root.height - 90px, 170px + min(7,root.batch-terms.length) * 50px);
-            background: white; border-radius: 14px;
-            TouchArea {}
-            Label { x: 24px; y: 14px; height: 36px; font-size: 18px; font-weight: 600; text: "批量添加关键词规则"; }
-            ListView { x: 24px; y: 56px; width: parent.width - 48px; height: parent.height - 170px;
-                for term in root.batch-terms: Rectangle {
-                    height: 50px;
-                    Label { width: 235px; text: term.original; }
-                    Rectangle { x: 242px; height: 36px; width: parent.width - 253px; background: #f3f4f6; border-radius: 6px;
-                        if alias-input.text == "": Label { x: 10px; color: #83858d; text: "输入替换词"; }
-                        alias-input := TextInput { x: 10px; width: parent.width - 20px; single-line: true; vertical-alignment: center;
-                            text: term.replacement; edited => { term.replacement = self.text; } }
-                    }
-                }
-            }
-            Label { x: 24px; y: parent.height - 110px; width: parent.width - 48px; height: 46px; wrap: word-wrap;
-                text: root.notice == "" ? "全部规则校验通过后一起保存。请选择网页中不常出现的替换词。" : root.notice;
-                font-size: 13px; color: root.notice == "" ? #636366 : #bf403b; }
-            Button { x: parent.width - 216px; y: parent.height - 54px; caption: "取消"; fire => {root.dismiss();} }
-            Button { x: parent.width - 126px; y: parent.height - 54px; width: 102px; caption: "全部保存"; primary: true;
-                fire => { root.save-batch(); } }
-        }
         if root.dialog == 7 || root.dialog == 8: Rectangle {
             width: 490px; height: root.dialog == 8 ? 180px : 288px;
             background: #ffffff; border-radius: 16px;

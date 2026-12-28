@@ -394,7 +394,6 @@ fn kernel_path(c: &Connection, v: &str) -> Result<String> {
         })?,
     )
 }
-mod analysis;
 pub mod bundle;
 pub mod capture;
 pub mod debug;
