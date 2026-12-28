@@ -334,6 +334,11 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         click(settings_x, TOP / 2)
         sub_bar = 0 if prior else 44
         command_y = TOP + sub_bar + bar + (height - TOP - sub_bar - 2 * bar) / 6 + 21.5
+        if not prior:
+            previous = user.GetClipboardSequenceNumber()
+            click(260, command_y)
+            assert user.GetClipboardSequenceNumber() == previous, "Connection panel opened automatically"
+            click(64, TOP + 22)
         previous = user.GetClipboardSequenceNumber()
         click(260, command_y)
         wait(lambda: user.GetClipboardSequenceNumber() != previous)
@@ -420,6 +425,9 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         if not prior:
             # Reopen settings after creating the environment and enable it globally.
             click(settings_x, TOP / 2)
+            previous = user.GetClipboardSequenceNumber()
+            click(260, command_y)
+            assert user.GetClipboardSequenceNumber() == previous, "Settings retained the connection tab"
             click(152, TOP + 22)
             previous = user.GetClipboardSequenceNumber()
             click(width - 106, TOP + 68 + 218)

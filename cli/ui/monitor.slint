@@ -188,7 +188,7 @@ export component Monitor inherits Window {
     in-out property <string> mapping-target;
     in-out property <bool> mapping-enabled;
     in-out property <string> mapping-preview;
-    private property <int> settings-tab: 0;
+    private property <int> settings-tab: -1;
     callback load-mapping();
     callback toggle-mapping(bool);
     callback assign-port();
@@ -287,7 +287,7 @@ export component Monitor inherits Window {
                     }
                     nav := TouchArea { mouse-cursor: pointer; clicked => {
                         if i == 3 || (i == 0 && root.page == 0) {root.choose(-1);}
-                        if i == 3 && root.page != 3 { root.settings-tab = 0; }
+                        if i == 3 && root.page != 3 { root.settings-tab = -1; }
                         root.page = i;
                     } }
                 }
