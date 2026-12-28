@@ -925,11 +925,10 @@ fn resolve_prepared_nss_home(options: &LaunchOptions) -> Result<Option<PreparedN
 
 #[cfg(target_os = "linux")]
 fn run_certutil(args: &[&str], action: &str) -> Result<(), String> {
-    let output = Command::new("certutil").args(args).output().map_err(|e| {
-        format!(
-            "Failed to {action}: could not run certutil ({e})."
-        )
-    })?;
+    let output = Command::new("certutil")
+        .args(args)
+        .output()
+        .map_err(|e| format!("Failed to {action}: could not run certutil ({e})."))?;
     if output.status.success() {
         return Ok(());
     }
