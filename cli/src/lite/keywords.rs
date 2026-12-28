@@ -75,10 +75,11 @@ fn save_row(tx: &Connection, id: i32, original: &str, replacement: &str) -> Resu
         return Err("原词与替换词不能相同".into());
     }
     let conflict = list(tx)?.into_iter().any(|r| {
-        r.id != id && [r.original, r.replacement].iter().any(|v| {
-            let key = v.to_lowercase();
-            key == left || key == right
-        })
+        r.id != id
+            && [r.original, r.replacement].iter().any(|v| {
+                let key = v.to_lowercase();
+                key == left || key == right
+            })
     });
     if conflict {
         return Err("原词或替换词已被其他规则使用，包括已停用的规则".into());
@@ -120,8 +121,11 @@ pub(super) struct Rules {
 
 // Keep offsets in the original text even when case conversion changes UTF-8 length.
 fn prefix_len(input: &str, pattern: &str) -> Option<usize> {
-    if pattern.is_ascii() && input.as_bytes().get(..pattern.len())
-        .is_some_and(|s| s.eq_ignore_ascii_case(pattern.as_bytes()))
+    if pattern.is_ascii()
+        && input
+            .as_bytes()
+            .get(..pattern.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(pattern.as_bytes()))
     {
         return Some(pattern.len());
     }
@@ -212,7 +216,11 @@ impl Rules {
         let mut end = 0;
         self.matches(s, |i, next, to, direction| {
             out.push_str(&s[end..i]);
-            out.push_str(if direction == reverse { to } else { &s[i..next] });
+            out.push_str(if direction == reverse {
+                to
+            } else {
+                &s[i..next]
+            });
             end = next;
         });
         out.push_str(&s[end..]);
@@ -669,8 +677,14 @@ mod tests {
         let mut canonical = raw;
         canonical["Cloud"] = json!("Cloud Pro，Cloud! OpenAI AI AI_2 Cloudy Cloud");
         assert_eq!(view, canonical);
-        assert_eq!(rules.text("myCLOUDpro CLOUD PRO", false), "my星云pro 星云专业版");
-        assert_eq!(rules.text("my星云pro 星云专业版", true), "myCloudpro Cloud Pro");
+        assert_eq!(
+            rules.text("myCLOUDpro CLOUD PRO", false),
+            "my星云pro 星云专业版"
+        );
+        assert_eq!(
+            rules.text("my星云pro 星云专业版", true),
+            "myCloudpro Cloud Pro"
+        );
         let form = b"title=Cloud%20Pro&token=AI";
         let mime = "application/x-www-form-urlencoded";
         let masked = rules.body(mime, form, false)?.unwrap();

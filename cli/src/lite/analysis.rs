@@ -186,7 +186,11 @@ async fn collect(
         .as_str()
         .ok_or("未加载到有效网页，可能为空白页、错误页或非 HTML 文件")?
         .to_owned();
-    let brand = base(&report.host).split('.').next().unwrap_or_default().to_lowercase();
+    let brand = base(&report.host)
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_lowercase();
     let core = keywords::Rules::for_analysis(c, &brand)?;
     add_page(&mut report, &mut counts, &core, main);
     let mut frames = Vec::new();
@@ -305,7 +309,10 @@ fn add_page(report: &mut Report, counts: &mut Counts, core: &keywords::Rules, do
             report.limited = true;
             return;
         }
-        counts.entry(key).or_insert_with(|| (word.to_owned(), 0, known)).1 += 1;
+        counts
+            .entry(key)
+            .or_insert_with(|| (word.to_owned(), 0, known))
+            .1 += 1;
     };
 
     // Count each configured keyword or brand once per occurrence. A word
@@ -317,7 +324,10 @@ fn add_page(report: &mut Report, counts: &mut Counts, core: &keywords::Rules, do
     });
     let mut spans = spans.into_iter().peekable();
     let mut start = 0;
-    for (end, ch) in text.char_indices().chain(std::iter::once((text.len(), ' '))) {
+    for (end, ch) in text
+        .char_indices()
+        .chain(std::iter::once((text.len(), ' ')))
+    {
         if ch.is_alphanumeric() || matches!(ch, '\'' | '’' | '-') {
             continue;
         }
@@ -333,8 +343,10 @@ fn add_page(report: &mut Report, counts: &mut Counts, core: &keywords::Rules, do
             continue;
         }
         let token = text[offset..end].trim_matches(['\'', '’', '-']);
-        if token.len() <= 40 && token.bytes().any(|b| b.is_ascii_alphabetic())
-            && token.bytes().filter(u8::is_ascii_digit).count() <= 4 && !common(token)
+        if token.len() <= 40
+            && token.bytes().any(|b| b.is_ascii_alphabetic())
+            && token.bytes().filter(u8::is_ascii_digit).count() <= 4
+            && !common(token)
         {
             count(token, false);
         }
@@ -430,10 +442,15 @@ mod tests {
         let core = keywords::Rules::for_analysis(&c, "wikipedia")?;
         let mut counts = Counts::new();
         let mut report = Report::default();
-        add_page(&mut report, &mut counts, &core, &json!({
-            "host": "www.wikipedia.org",
-            "text": "Wikipedia Search WIKIPEDIA SupportingWikipedia wikipedias WikipediaStore CloudCLOUD MyCloud Español Français"
-        }));
+        add_page(
+            &mut report,
+            &mut counts,
+            &core,
+            &json!({
+                "host": "www.wikipedia.org",
+                "text": "Wikipedia Search WIKIPEDIA SupportingWikipedia wikipedias WikipediaStore CloudCLOUD MyCloud Español Français"
+            }),
+        );
         assert_eq!(counts["wikipedia"].1, 5);
         assert_eq!(counts["cloud"].1, 3);
         assert_eq!(counts["español"].1, 1);

@@ -39,7 +39,8 @@ impl State {
             .iter()
             .map(|r| (r.original.to_lowercase(), r))
             .collect::<HashMap<_, _>>();
-        self.picked.retain(|s| !rules.contains_key(&s.to_lowercase()));
+        self.picked
+            .retain(|s| !rules.contains_key(&s.to_lowercase()));
         w.set_picked_count(self.picked.len() as i32);
         let r = &self.report;
         w.set_domain_count(r.pages.len() as i32);
@@ -82,7 +83,9 @@ impl State {
                     None => "单词",
                 };
                 rows.push(AnalysisRow {
-                    term: rule.map(|r| r.original.clone()).unwrap_or_else(|| term.as_str().into()),
+                    term: rule
+                        .map(|r| r.original.clone())
+                        .unwrap_or_else(|| term.as_str().into()),
                     count: *count,
                     category: kind.into(),
                     rule_id: rule.map_or(0, |r| r.id),
