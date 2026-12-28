@@ -270,7 +270,13 @@ fn resolve_port(c: &Connection, id: i64, port: u16) -> Result<String> {
 fn check_target(url: &str, domains: &str) -> Result<()> {
     crate::native::network::DomainFilter::new(domains)
         .check_url(url)
-        .map_err(|_| "映射目标未获允许".into())
+        .map_err(|_| {
+            if domains.trim() == "127.0.0.1" {
+                "映射目标未获允许：当前白名单仅允许本机，虚拟入口可能指向远程网站。".into()
+            } else {
+                "映射目标未获允许".into()
+            }
+        })
 }
 
 pub(super) fn inbound(c: &Connection, id: i64, args: &mut Value) -> Result<()> {

@@ -189,7 +189,12 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         assert isinstance(created, dict) and created.get("id"), created
         session = str(created["id"])
         pictures = {"agent_browser_screenshot", "agent_browser_diff_screenshot"}
-        assert pictures <= tools().keys()
+        listed = tools()
+        assert pictures <= listed.keys()
+        for name in ("agent_browser_open", "agent_browser_tab_new"):
+            props = listed[name]["inputSchema"]["properties"]
+            assert "allowedDomains" not in props and "virtual" in props["url"]["description"], name
+        assert "allowedDomains" in listed["agent_browser_read"]["inputSchema"]["properties"]
         with sqlite3.connect(db) as conn:
             conn.execute("INSERT INTO screenshots_disabled VALUES(1)")
         visible = tools()
@@ -334,7 +339,8 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
 
         bad_allowlist = call("agent_browser_open", session=session, url=alias,
                              allowedDomains=["127.0.0.1"])
-        assert bad_allowlist.get("isError") and "映射目标未获允许" in str(bad_allowlist), bad_allowlist
+        assert bad_allowlist.get("isError") and "白名单仅允许本机" in str(bad_allowlist), bad_allowlist
+        assert first_origin not in str(bad_allowlist), bad_allowlist
         unknown = call("agent_browser_open", session=session,
                        url=f"http://127.0.0.1:{unknown_port}/next")
         assert unknown.get("isError"), unknown

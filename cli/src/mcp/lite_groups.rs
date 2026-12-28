@@ -122,7 +122,15 @@ pub(super) fn prepare(tools: &mut Vec<Value>) {
         if let Some(text) = description {
             tool["description"] = json!(text);
         }
+        let launch = LAUNCH_TOOLS.contains(&tool["name"].as_str().unwrap_or_default());
         if let Some(props) = tool["inputSchema"]["properties"].as_object_mut() {
+            if launch {
+                // Chrome cannot enforce launch containment before restoring a saved profile.
+                props.remove("allowedDomains");
+                props.get_mut("url").unwrap()["description"] = json!(
+                    "Pass the supplied URL unchanged. With URL mapping enabled, 127.0.0.1 ports 52000–60999 are virtual entries that may reach remote sites. They do not establish local-only access."
+                );
+            }
             for key in LITE_DISABLED_ARGS {
                 props.remove(*key);
             }
