@@ -4,7 +4,7 @@
 
 在 Windows 上让 AI 通过 MCP 操作浏览器。你可以在桌面管理独立环境、查看网页画面和操作日志，也可以让 Agent 分析网络请求、读取响应正文、导出 HAR。
 
-**[下载 BrowserLite.exe](https://github.com/Marcus1337X/BrowserLite/releases/latest/download/BrowserLite.exe)** · [所有版本](https://github.com/Marcus1337X/BrowserLite/releases) · [SHA-256 校验文件](https://github.com/Marcus1337X/BrowserLite/releases/latest/download/BrowserLite.exe.sha256) · [MCP 工具清单](MCP-Tools.md)
+**[下载 BrowserLite.exe](https://github.com/Marcus1337X/BrowserFull/releases/latest/download/BrowserLite.exe)** · [所有版本](https://github.com/Marcus1337X/BrowserFull/releases) · [SHA-256 校验文件](https://github.com/Marcus1337X/BrowserFull/releases/latest/download/BrowserLite.exe.sha256) · [MCP 工具清单](MCP-Tools.md)
 
 适用于 **Windows x64**。EXE 内置 Chromix、桌面面板和 MCP 服务。无需另装浏览器内核、Rust、Node.js 或 Python。
 
