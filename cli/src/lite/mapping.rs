@@ -35,8 +35,12 @@ impl Filters {
         self.domains || self.words.active()
     }
 
+    pub fn restore_words(&self, c: &Connection, args: &mut Value) -> Result<()> {
+        self.words.view(c).apply(args, true)
+    }
+
     pub fn inbound(&self, c: &Connection, id: i64, args: &mut Value) -> Result<()> {
-        self.words.apply(args, true)?;
+        self.restore_words(c, args)?;
         if self.domains {
             inbound(c, id, args)?;
         }
@@ -47,7 +51,7 @@ impl Filters {
         if self.domains {
             outbound(c, id, data)?;
         }
-        self.words.apply(data, false)
+        self.words.view(c).apply(data, false)
     }
 
     pub fn body(
@@ -63,7 +67,7 @@ impl Filters {
             None
         };
         let changed =
-            self.words
+            self.words.view(c)
                 .body(mime_type(meta), mapped.as_deref().unwrap_or(bytes), false)?;
         Ok(changed.or(mapped))
     }

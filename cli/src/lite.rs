@@ -14,6 +14,14 @@ pub fn root() -> PathBuf {
     env::current_exe().unwrap().with_file_name("data")
 }
 
+fn screenshots_disabled(c: &Connection) -> Result<bool> {
+    Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM screenshots_disabled)", [], |r| r.get(0))?)
+}
+
+pub(crate) fn hide_screenshots() -> Result<bool> {
+    screenshots_disabled(&db(&root())?)
+}
+
 fn db(dir: &Path) -> Result<Connection> {
     fs::create_dir_all(dir)?;
     let c = Connection::open(dir.join("browser.db"))?;
@@ -42,6 +50,7 @@ fn db(dir: &Path) -> Result<Connection> {
  CREATE TABLE IF NOT EXISTS client_names(pid INTEGER PRIMARY KEY,name TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS clients(pid INTEGER PRIMARY KEY,connected TEXT DEFAULT CURRENT_TIMESTAMP);
  CREATE TABLE IF NOT EXISTS debugging(env INTEGER PRIMARY KEY);
+ CREATE TABLE IF NOT EXISTS screenshots_disabled(id INTEGER PRIMARY KEY CHECK(id=1));
  CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value INTEGER);
  INSERT OR IGNORE INTO settings VALUES ('maxSessions',1),('idleMs',300000),('pageSize',50),('previewBytes',65536),('warningBytes',268435456);")?;
     c.execute(

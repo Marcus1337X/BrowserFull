@@ -17005,6 +17005,7 @@ async fn resolve_ax_role_target(
     name: Option<&str>,
     exact: bool,
     index: Option<i64>,
+    fold: bool,
 ) -> Result<(i64, String, Option<String>), String> {
     let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
     let session_id = mgr.active_session_id()?.to_string();
@@ -17045,7 +17046,7 @@ async fn resolve_ax_role_target(
         .await?;
 
     let (backend_node_id, actual_name) =
-        find_ax_node_by_role(&ax_tree.nodes, role, name, exact, index)?;
+        match_ax_role(&ax_tree.nodes, role, name, exact, index, fold)?;
     Ok((backend_node_id, actual_name, current_loader))
 }
 
@@ -17077,7 +17078,7 @@ async fn resolve_command_locator(
     let index = locator.get("index").and_then(Value::as_i64);
 
     let (backend_node_id, actual_name, current_loader) =
-        resolve_ax_role_target(state, role, Some(name), exact, index).await?;
+        resolve_ax_role_target(state, role, Some(name), exact, index, false).await?;
     let ref_num = state.ref_map.next_ref_num();
     let temp_ref = format!("e{}", ref_num);
     state.ref_map.add_with_frame(
@@ -17112,7 +17113,7 @@ async fn handle_getbyrole(cmd: &Value, state: &mut DaemonState) -> Result<Value,
     }
 
     let (backend_node_id, actual_name, current_loader) =
-        resolve_ax_role_target(state, role, name, exact, index).await?;
+        resolve_ax_role_target(state, role, name, exact, index, cmd["liteFoldLocator"] == true).await?;
 
     let ref_num = state.ref_map.next_ref_num();
     let temp_ref = format!("e{}", ref_num);
@@ -17170,6 +17171,17 @@ pub(crate) fn find_ax_node_by_role(
     exact: bool,
     index: Option<i64>,
 ) -> Result<(i64, String), String> {
+    match_ax_role(nodes, role, name, exact, index, false)
+}
+
+fn match_ax_role(
+    nodes: &[super::cdp::types::AXNode],
+    role: &str,
+    name: Option<&str>,
+    exact: bool,
+    index: Option<i64>,
+    fold: bool,
+) -> Result<(i64, String), String> {
     let mut matched_without_backend_id = false;
     // `names_seen` keeps first-seen order for the error message; `names_set` makes
     // the dedup check O(1) so a failed name query is linear, not quadratic, in the
@@ -17192,6 +17204,7 @@ pub(crate) fn find_ax_node_by_role(
 
         let node_name = super::element::extract_ax_string(&node.name);
         let name_matches = match name {
+            Some(target_name) if exact && fold => normalize_ws(&node_name).to_lowercase() == normalize_ws(target_name).to_lowercase(),
             Some(target_name) if exact => normalize_ws(&node_name) == normalize_ws(target_name),
             Some(target_name) => normalize_ws(&node_name)
                 .to_lowercase()
@@ -17286,9 +17299,17 @@ pub(crate) fn find_ax_node_by_role(
 /// and `testid` walk the selected document and every nested open shadow root in
 /// shadow-including document order. The match is handed back as a DOM node and
 /// passed to the subaction by ref, so nothing is marked in the page.
-fn semantic_locator_body(strategy: &str, value: &str, exact: bool) -> String {
+fn semantic_locator_body(strategy: &str, value: &str, exact: bool, fold: bool) -> String {
     let value_json = serde_json::to_string(value).unwrap_or_default();
-    let matches = if exact {
+    let matches = if fold && matches!(strategy, "placeholder" | "alttext" | "title") {
+        format!("(s) => s != null && s.toLowerCase() === {value_json}.toLowerCase()")
+    } else if fold && exact {
+        format!("(s) => !!s && s.trim().toLowerCase() === {value_json}.toLowerCase()")
+    } else if fold {
+        format!("(s) => !!s && s.toLowerCase().includes({value_json}.toLowerCase())")
+    } else if matches!(strategy, "placeholder" | "alttext" | "title") {
+        format!("(s) => s === {value_json}")
+    } else if exact {
         format!("(s) => !!s && s.trim() === {value_json}")
     } else {
         format!("(s) => !!s && s.includes({value_json})")
@@ -17320,32 +17341,26 @@ fn semantic_locator_body(strategy: &str, value: &str, exact: bool) -> String {
             return null;
             "#
         .to_string(),
-        "placeholder" => format!(
-            r#"
-            for (const el of all) {{
+        "placeholder" => r#"
+            for (const el of all) {
                 const tag = get(el, 'localName');
                 if (tag !== 'input' && tag !== 'textarea') continue;
-                if (call(el, 'getAttribute', 'placeholder') === {value_json}) return el;
-            }}
+                if (matches(call(el, 'getAttribute', 'placeholder'))) return el;
+            }
             return null;
-            "#
-        ),
-        "alttext" => format!(
-            r#"
-            for (const el of all) {{
-                if (call(el, 'getAttribute', 'alt') === {value_json}) return el;
-            }}
+            "#.to_string(),
+        "alttext" => r#"
+            for (const el of all) {
+                if (matches(call(el, 'getAttribute', 'alt'))) return el;
+            }
             return null;
-            "#
-        ),
-        "title" => format!(
-            r#"
-            for (const el of all) {{
-                if (call(el, 'getAttribute', 'title') === {value_json}) return el;
-            }}
+            "#.to_string(),
+        "title" => r#"
+            for (const el of all) {
+                if (matches(call(el, 'getAttribute', 'title'))) return el;
+            }
             return null;
-            "#
-        ),
+            "#.to_string(),
         "testid" => format!(
             r#"
             for (const el of all) {{
@@ -17392,7 +17407,7 @@ async fn handle_semantic_locator(
         .and_then(|v| v.as_str())
         .ok_or(format!("Missing '{}' parameter", param_name))?;
     let exact = cmd.get("exact").and_then(|v| v.as_bool()).unwrap_or(false);
-    let locate_body = semantic_locator_body(strategy, value, exact);
+    let locate_body = semantic_locator_body(strategy, value, exact, cmd["liteFoldLocator"] == true);
 
     run_semantic_locator_subaction(
         cmd,
@@ -44258,7 +44273,7 @@ mod firefox_routing_tests {
 
     #[test]
     fn campaign_semantic_locator_walks_open_shadow_roots_in_preorder() {
-        let body = semantic_locator_body("text", "Save", false);
+        let body = semantic_locator_body("text", "Save", false, false);
         assert!(body.starts_with("(root) => {"));
         assert!(body.contains("const stack = [root];"));
         assert!(body.contains("while (stack.length)"));
@@ -44281,7 +44296,7 @@ mod firefox_routing_tests {
     #[test]
     fn campaign_semantic_locator_never_marks_the_page() {
         for strategy in ["text", "label", "placeholder", "alttext", "title", "testid"] {
-            let body = semantic_locator_body(strategy, "x", false);
+            let body = semantic_locator_body(strategy, "x", false, false);
             assert!(
                 !body.contains("data-agent-browser-located"),
                 "{strategy} must not mark the DOM"
@@ -44295,7 +44310,7 @@ mod firefox_routing_tests {
 
     #[test]
     fn campaign_semantic_locator_label_uses_control_and_root_local_ids() {
-        let body = semantic_locator_body("label", "Name", false);
+        let body = semantic_locator_body("label", "Name", false, false);
         assert!(body.contains("if (el.localName !== 'label') continue;"));
         assert!(body.contains("const target = get(el, 'control') || (get(el, 'htmlFor')"));
         assert!(body.contains("call(own, 'getElementById', get(el, 'htmlFor'))"));
@@ -44310,7 +44325,7 @@ mod firefox_routing_tests {
 
     #[test]
     fn campaign_semantic_locator_encodes_attribute_values() {
-        let body = semantic_locator_body("testid", "a\"b</script>", false);
+        let body = semantic_locator_body("testid", "a\"b</script>", false, false);
         assert!(body.contains(r#""a\"b</script>""#), "{body}");
         assert!(!body.contains("=== a\"b"));
     }

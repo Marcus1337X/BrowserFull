@@ -703,6 +703,7 @@ pub fn gui() -> Result<()> {
             let c = db(&root())?;
             w.set_mapping_enabled(mapping::enabled(&c)?);
             w.set_logging_disabled(events::logging_disabled(&c)?);
+            w.set_screenshots_disabled(screenshots_disabled(&c)?);
             load_keywords(&w, &c)?;
             let (target, preview) = mapping::entry(&c)?;
             w.set_mapping_target(target.into());
@@ -715,16 +716,26 @@ pub fn gui() -> Result<()> {
         }
     });
     let weak = ui.as_weak();
+    ui.on_toggle_screenshots_disabled(move |disabled| {
+        let w = weak.unwrap();
+        let sql = if disabled {
+            "INSERT OR IGNORE INTO screenshots_disabled VALUES(1)"
+        } else {
+            "DELETE FROM screenshots_disabled"
+        };
+        if let Err(e) = db(&root()).and_then(|c| Ok(c.execute(sql, [])?)) {
+            w.set_screenshots_disabled(!disabled);
+            toast(&w, &e.to_string());
+            w.set_toast_error(true);
+        }
+    });
+    let weak = ui.as_weak();
     ui.on_toggle_logging_disabled(move |disabled| {
         let w = weak.unwrap();
-        match db(&root()).and_then(|c| events::set_logging_disabled(&c, disabled)) {
-            Ok(()) if disabled => toast(&w, "已停止记录所有环境的操作日志"),
-            Ok(()) => toast(&w, "已恢复记录所有环境的操作日志"),
-            Err(e) => {
-                w.set_logging_disabled(!disabled);
-                toast(&w, &e.to_string());
-                w.set_toast_error(true);
-            }
+        if let Err(e) = db(&root()).and_then(|c| events::set_logging_disabled(&c, disabled)) {
+            w.set_logging_disabled(!disabled);
+            toast(&w, &e.to_string());
+            w.set_toast_error(true);
         }
     });
     let weak = ui.as_weak();
@@ -757,20 +768,10 @@ pub fn gui() -> Result<()> {
     let weak = ui.as_weak();
     ui.on_toggle_mapping(move |on| {
         let w = weak.unwrap();
-        match db(&root()).and_then(|c| mapping::set_enabled(&c, on)) {
-            Ok(()) => toast(
-                &w,
-                if on {
-                    "所有环境已启用域名脱敏"
-                } else {
-                    "所有环境已关闭域名脱敏"
-                },
-            ),
-            Err(e) => {
-                w.set_mapping_enabled(!on);
-                toast(&w, &e.to_string());
-                w.set_toast_error(true);
-            }
+        if let Err(e) = db(&root()).and_then(|c| mapping::set_enabled(&c, on)) {
+            w.set_mapping_enabled(!on);
+            toast(&w, &e.to_string());
+            w.set_toast_error(true);
         }
     });
     let assign = tx.clone();

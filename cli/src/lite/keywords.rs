@@ -6,12 +6,20 @@ use std::{collections::HashMap, sync::LazyLock};
 
 pub(super) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS keyword_settings(id INTEGER PRIMARY KEY CHECK(id=1));
+CREATE TABLE IF NOT EXISTS keyword_url_forms(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, rule_id INTEGER NOT NULL, raw TEXT NOT NULL, UNIQUE(rule_id,raw)
+);
 CREATE TABLE IF NOT EXISTS keyword_rules(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     original TEXT NOT NULL UNIQUE CHECK(length(trim(original))>0),
     replacement TEXT NOT NULL UNIQUE CHECK(length(trim(replacement))>0 AND replacement<>original),
     enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))
-);";
+);
+CREATE TRIGGER IF NOT EXISTS remove_keyword_forms AFTER DELETE ON keyword_rules
+BEGIN DELETE FROM keyword_url_forms WHERE rule_id=OLD.id; END;
+CREATE TRIGGER IF NOT EXISTS reset_keyword_forms AFTER UPDATE OF original,replacement ON keyword_rules
+WHEN NEW.original<>OLD.original OR NEW.replacement<>OLD.replacement
+BEGIN DELETE FROM keyword_url_forms WHERE rule_id=OLD.id; END;";
 
 pub(super) fn enabled(c: &Connection) -> Result<bool> {
     Ok(
@@ -105,7 +113,7 @@ pub(super) fn update(c: &Connection, id: i32, on: Option<bool>) -> Result<()> {
 #[derive(Default)]
 pub(super) struct Rules {
     // Index both sides so re-reading already masked log entries is harmless.
-    by_first: HashMap<char, Vec<(String, String, bool)>>,
+    by_first: HashMap<char, Vec<(String, String, bool, i32)>>,
 }
 
 // Keep offsets in the original text even when case conversion changes UTF-8 length.
@@ -133,20 +141,20 @@ fn prefix_len(input: &str, pattern: &str) -> Option<usize> {
 }
 
 impl Rules {
-    fn insert(&mut self, from: &str, to: String, reverse: bool) -> Result<()> {
+    fn insert(&mut self, from: &str, to: String, reverse: bool, id: i32) -> Result<()> {
         let key = from.to_lowercase();
         let ch = key.chars().next().ok_or("关键词不能为空")?;
         let items = self.by_first.entry(ch).or_default();
-        if items.iter().any(|(s, _, _)| *s == key) {
+        if items.iter().any(|(s, _, _, _)| *s == key) {
             return Err("关键词规则存在大小写冲突，请编辑或停用重复规则".into());
         }
-        items.push((key, to, reverse));
+        items.push((key, to, reverse, id));
         Ok(())
     }
 
     fn sort(&mut self) {
         for items in self.by_first.values_mut() {
-            items.sort_by_key(|(from, _, _)| std::cmp::Reverse(from.len()));
+            items.sort_by_key(|(from, _, _, _)| std::cmp::Reverse(from.len()));
         }
     }
 
@@ -154,8 +162,8 @@ impl Rules {
         let mut rules = Self::default();
         if enabled(c)? {
             for r in list(c)?.into_iter().filter(|r| r.enabled) {
-                rules.insert(&r.original, r.replacement.clone(), false)?;
-                rules.insert(&r.replacement, r.original, true)?;
+                rules.insert(&r.original, r.replacement.clone(), false, r.id)?;
+                rules.insert(&r.replacement, r.original, true, r.id)?;
             }
             rules.sort();
         }
@@ -166,7 +174,7 @@ impl Rules {
         !self.by_first.is_empty()
     }
 
-    fn matches(&self, s: &str, mut hit: impl FnMut(usize, usize, &str, bool)) {
+    fn matches(&self, s: &str, mut hit: impl FnMut(usize, usize, &str, bool, i32)) {
         let mut end = 0;
         for (i, ch) in s.char_indices() {
             if i < end {
@@ -176,10 +184,10 @@ impl Rules {
             let Some(items) = self.by_first.get(&first) else {
                 continue;
             };
-            for (from, to, direction) in items {
+            for (from, to, direction, id) in items {
                 if let Some(len) = prefix_len(&s[i..], from) {
                     end = i + len;
-                    hit(i, end, to, *direction);
+                    hit(i, end, to, *direction, *id);
                     break;
                 }
             }
@@ -188,7 +196,7 @@ impl Rules {
 
     fn plain(&self, s: &str, reverse: bool, out: &mut String) {
         let mut end = 0;
-        self.matches(s, |i, next, to, direction| {
+        self.matches(s, |i, next, to, direction, _| {
             out.push_str(&s[end..i]);
             out.push_str(if direction == reverse {
                 to
@@ -200,8 +208,132 @@ impl Rules {
         out.push_str(&s[end..]);
     }
 
-    fn text(&self, s: &str, reverse: bool) -> String {
-        // Do not reinterpret URLs, virtual aliases, element references or markup.
+    pub(super) fn view<'a>(&'a self, c: &'a Connection) -> View<'a> {
+        View { rules: self, c }
+    }
+}
+
+pub(super) struct View<'a> {
+    rules: &'a Rules,
+    c: &'a Connection,
+}
+
+impl View<'_> {
+    fn url_field(&self, value: &mut Value, reverse: bool) -> Result<()> {
+        match value {
+            Value::String(url) => *url = self.query(url, reverse)?,
+            Value::Array(items) => {
+                for item in items {
+                    self.url_field(item, reverse)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn query(&self, url: &str, reverse: bool) -> Result<String> {
+        let (before, fragment) = url.split_at(url.find('#').unwrap_or(url.len()));
+        let Some((prefix, query)) = before.split_once('?') else {
+            return Ok(url.to_owned());
+        };
+        let mut result = format!("{prefix}?");
+        for (i, part) in query.split('&').enumerate() {
+            if i != 0 { result.push('&'); }
+            let Some((key, value)) = part.split_once('=') else {
+                result.push_str(part);
+                continue;
+            };
+            result.push_str(key);
+            result.push('=');
+            let Ok(name) = urlencoding::decode(key) else {
+                result.push_str(value);
+                continue;
+            };
+            let name = name.to_ascii_lowercase();
+            let name = name.strip_prefix("amp;").unwrap_or(&name);
+            if name.ends_with("token") || name.ends_with("secret") || name.ends_with("password")
+                || matches!(name, "authorization" | "cookie" | "api_key" | "apikey" | "signature" | "sig")
+            {
+                result.push_str(value);
+            } else {
+                result.push_str(&self.query_value(value, reverse)?);
+            }
+        }
+        result.push_str(fragment);
+        Ok(result)
+    }
+
+    // Only index the spelling of the matched keyword, never the URL or the
+    // surrounding parameter. Preserve original escapes and unrelated bytes.
+    fn query_value(&self, raw: &str, reverse: bool) -> Result<String> {
+        let input = raw.replace('+', " ");
+        let Ok(decoded) = urlencoding::decode(&input) else { return Ok(raw.to_owned()) };
+        if decoded.contains("://") || decoded.starts_with("//") { return Ok(raw.to_owned()); }
+        let mut hits = Vec::new();
+        self.rules.matches(&decoded, |start, end, to, direction, rule_id| {
+            hits.push((start, end, to.to_owned(), direction, rule_id));
+        });
+        if hits.is_empty() { return Ok(raw.to_owned()); }
+        let mut out = String::new();
+        let mut cursor = 0;
+        let mut offset = 0;
+        let mut index = 0;
+        let bytes = raw.as_bytes();
+        for (start, end, to, direction, rule_id) in hits {
+            let mut bounds = [0, 0];
+            for (pos, target) in [start, end].into_iter().enumerate() {
+                while index < target {
+                    offset += if bytes[offset] == b'%' && bytes.get(offset+1..offset+3)
+                        .is_some_and(|b| b.iter().all(u8::is_ascii_hexdigit)) { 3 } else { 1 };
+                    index += 1;
+                }
+                bounds[pos] = offset;
+            }
+            let [a,b] = bounds;
+            if a < cursor {continue;}
+            let suffix = raw[b..].strip_prefix('~').and_then(|s|s.split_once('~'))
+                .and_then(|(id,_)|id.parse::<i64>().ok().map(|n|(n,id.len()+2)));
+            if direction {
+                if let Some((id, size)) = suffix {
+                    let original: Option<String> = self.c.query_row(
+                        "SELECT raw FROM keyword_url_forms WHERE id=? AND rule_id=?", params![id,rule_id], |r|r.get(0)
+                    ).optional()?;
+                    if let Some(form) = original {
+                        let unescaped = form.replace('+', " ");
+                        if urlencoding::decode(&unescaped)?.to_lowercase() == to.to_lowercase() {
+                            out.push_str(&raw[cursor..a]);
+                            if reverse { out.push_str(&form); } else { out.push_str(&raw[a..b+size]); }
+                            cursor = b+size;
+                            continue;
+                        }
+                    }
+                }
+            }
+            if direction != reverse {continue;}
+            out.push_str(&raw[cursor..a]);
+            out.push_str(&urlencoding::encode(&to));
+            if !reverse {
+                let form = &raw[a..b];
+                let id: i64 = match self.c.query_row(
+                    "SELECT id FROM keyword_url_forms WHERE rule_id=? AND raw=?",
+                    params![rule_id, form], |r| r.get(0)
+                ).optional()? {
+                    Some(id) => id,
+                    None => {
+                        self.c.execute("INSERT INTO keyword_url_forms(rule_id,raw) VALUES(?,?)", params![rule_id,form])?;
+                        self.c.last_insert_rowid()
+                    }
+                };
+                out.push_str(&format!("~{id}~"));
+            }
+            cursor=b;
+        }
+        out.push_str(&raw[cursor..]);
+        Ok(out)
+    }
+
+    fn text(&self, s: &str, reverse: bool) -> Result<String> {
         static PROTECTED: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(
             r#"(?ism)^[ \t]*-[ \t]+[a-z]+[ \t]+["\[]|<script\b[^>]*>.*?</script\s*>|<style\b[^>]*>.*?</style\s*>|<!--.*?-->|</?[a-z][^>]*>|(?:[a-z][a-z0-9+.-]*:)?//[^\s"'<>]+|(?:v[0-9a-f]{16}\.)+invalid\b|127\.0\.0\.1:[0-9]+|(?:@|ref=)e[0-9]+\b|\bagent_browser_[a-z_]+\b"#
@@ -210,12 +342,32 @@ impl Rules {
         let mut out = String::with_capacity(s.len());
         let mut end = 0;
         for m in PROTECTED.find_iter(s) {
-            self.plain(&s[end..m.start()], reverse, &mut out);
-            out.push_str(m.as_str());
+            self.rules.plain(&s[end..m.start()], reverse, &mut out);
+            let part = m.as_str();
+            if part.starts_with("<!--") || part.get(..7).is_some_and(|v| v.eq_ignore_ascii_case("<script"))
+                || part.get(..6).is_some_and(|v| v.eq_ignore_ascii_case("<style")) {
+                out.push_str(part);
+            } else if part.starts_with('<') {
+                static ATTR: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+                    r#"(?i)\s(?:href|src|action|formaction)\s*=\s*(?:"([^"]*)"|'([^']*)')"#
+                ).unwrap());
+                let mut pos = 0;
+                for attr in ATTR.captures_iter(part) {
+                    let url = attr.get(1).or_else(|| attr.get(2)).unwrap();
+                    out.push_str(&part[pos..url.start()]);
+                    out.push_str(&self.query(url.as_str(), reverse)?);
+                    pos = url.end();
+                }
+                out.push_str(&part[pos..]);
+            } else if part.contains("//") {
+                out.push_str(&self.query(part, reverse)?);
+            } else {
+                out.push_str(part);
+            }
             end = m.end();
         }
-        self.plain(&s[end..], reverse, &mut out);
-        out
+        self.rules.plain(&s[end..], reverse, &mut out);
+        Ok(out)
     }
 }
 
@@ -319,9 +471,9 @@ pub(super) fn opaque_tool(name: &str) -> bool {
         )
 }
 
-impl Rules {
+impl View<'_> {
     pub fn apply(&self, value: &mut Value, reverse: bool) -> Result<()> {
-        if self.active() {
+        if self.rules.active() {
             self.visit(value, "", reverse, 0)?;
         }
         Ok(())
@@ -389,6 +541,10 @@ impl Rules {
                     });
                 for (field, child) in map {
                     let field = field.to_ascii_lowercase();
+                    if matches!(field.as_str(), "url" | "urls" | "href" | "src" | "location" | "referer" | "referrer" | "documenturl" | "requesturl" | "responseurl" | "redirecturl") {
+                        self.url_field(child, reverse)?;
+                        continue;
+                    }
                     if protected(&field)
                         || (structural_value && field == "value")
                         || (step && field == "name")
@@ -452,7 +608,7 @@ impl Rules {
         {
             return self.form(s, reverse, depth);
         }
-        Ok(self.text(s, reverse))
+        self.text(s, reverse)
     }
 
     fn form(&self, s: &str, reverse: bool, depth: usize) -> Result<String> {
@@ -493,7 +649,7 @@ impl Rules {
         reverse: bool,
         depth: usize,
     ) -> Result<Option<Vec<u8>>> {
-        if !self.active() || !mapping::structured_mime(mime) {
+        if !self.rules.active() || !mapping::structured_mime(mime) {
             return Ok(None);
         }
         let Ok(s) = std::str::from_utf8(bytes) else {
@@ -611,6 +767,31 @@ mod tests {
     }
 
     #[test]
+    fn query_round_trip() -> Result<()> {
+        let mut c = Connection::open_in_memory()?;
+        c.execute_batch(SCHEMA)?;
+        save(&mut c, 0, "wikipedia", "百科星球")?;
+        set_enabled(&c, true)?;
+        let loaded = Rules::load(&c)?;
+        let rules = loaded.view(&c);
+        let url = "https://example.org/Wikipedia?appeal=SupportingWikipedia&id=org.wikipedia&raw=%57iKiPedia&token=Wikipedia&x=a+b#Wikipedia";
+        let raw = json!({"url":url,"text":format!("- link [url={url}]")});
+        let mut view = raw.clone();
+        rules.apply(&mut view, false)?;
+        let masked = view["url"].as_str().unwrap();
+        assert!(masked.starts_with("https://example.org/Wikipedia?appeal=Supporting%"));
+        assert!(masked.ends_with("&token=Wikipedia&x=a+b#Wikipedia"));
+        assert_eq!(masked.matches('~').count(), 6);
+        assert_eq!(view["text"],format!("- link [url={masked}]"));
+        let once = view.clone();
+        rules.apply(&mut view, false)?;
+        assert_eq!(view, once);
+        rules.apply(&mut view, true)?;
+        assert_eq!(view, raw);
+        Ok(())
+    }
+
+    #[test]
     fn keyword_round_trip() -> Result<()> {
         let mut c = Connection::open_in_memory()?;
         c.execute_batch(SCHEMA)?;
@@ -619,7 +800,8 @@ mod tests {
         save(&mut c, 0, "AI", "Cloud AI")?;
         save(&mut c, 0, "link", "链接")?;
         set_enabled(&c, true)?;
-        let rules = Rules::load(&c)?;
+        let loaded = Rules::load(&c)?;
+        let rules = loaded.view(&c);
         let raw = json!({
             "Cloud":"Cloud Pro，Cloud! OpenAI AI AI_2 Cloudy cloud",
             "script":"Cloud", "password":"AI", "session":"Cloud",
@@ -652,11 +834,11 @@ mod tests {
         canonical["Cloud"] = json!("Cloud Pro，Cloud! OpenAI AI AI_2 Cloudy Cloud");
         assert_eq!(view, canonical);
         assert_eq!(
-            rules.text("myCLOUDpro CLOUD PRO", false),
+            rules.text("myCLOUDpro CLOUD PRO", false)?,
             "my星云pro 星云专业版"
         );
         assert_eq!(
-            rules.text("my星云pro 星云专业版", true),
+            rules.text("my星云pro 星云专业版", true)?,
             "myCloudpro Cloud Pro"
         );
         let form = b"title=Cloud%20Pro&token=AI";

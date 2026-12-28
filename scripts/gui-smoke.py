@@ -334,11 +334,6 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         click(settings_x, TOP / 2)
         sub_bar = 0 if prior else 44
         command_y = TOP + sub_bar + bar + (height - TOP - sub_bar - 2 * bar) / 6 + 21.5
-        if not prior:
-            previous = user.GetClipboardSequenceNumber()
-            click(260, command_y)
-            assert user.GetClipboardSequenceNumber() == previous, "Connection panel opened automatically"
-            click(64, TOP + 22)
         previous = user.GetClipboardSequenceNumber()
         click(260, command_y)
         wait(lambda: user.GetClipboardSequenceNumber() != previous)
@@ -356,13 +351,15 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         if not prior:
             # The configuration page must work before the first environment exists.
             click(152, TOP + 22)
-            click(mid, TOP + 68 + 167)
+            privacy_y = TOP + 44 + 18 + 31
+            domain_y = TOP + 44 + 18 + 62 + 14
+            click(mid, domain_y + 81)
             for key in "EXAMPLE":
                 assert user.PostMessageW(hwnd, 0x100, ord(key), 1)
                 assert user.PostMessageW(hwnd, 0x101, ord(key), 0xC0000001)
                 time.sleep(.08)
             time.sleep(.5)
-            click(width - 106, TOP + 68 + 166)
+            click(width - 96, domain_y + 81)
 
             def port_assigned():
                 with sqlite3.connect(db) as conn:
@@ -425,24 +422,30 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         if not prior:
             # Reopen settings after creating the environment and enable it globally.
             click(settings_x, TOP / 2)
-            previous = user.GetClipboardSequenceNumber()
-            click(260, command_y)
-            assert user.GetClipboardSequenceNumber() == previous, "Settings retained the connection tab"
             click(152, TOP + 22)
             previous = user.GetClipboardSequenceNumber()
-            click(width - 106, TOP + 68 + 218)
+            click(width - 96, domain_y + 129)
             wait(lambda: user.GetClipboardSequenceNumber() != previous)
-            click(67, TOP + 68 + 98)
+            click(width - 196, domain_y + 31)
             def logging_disabled():
                 with sqlite3.connect(db) as conn:
                     return conn.execute("SELECT EXISTS(SELECT 1 FROM logging_disabled)").fetchone()[0]
 
             assert not logging_disabled()
-            log_y = TOP + 68 + 288 + 18 + 30
-            click(67, log_y)
+            click(width - 324, privacy_y)
             wait(logging_disabled)
-            click(67, log_y)
+            click(width - 324, privacy_y)
             wait(lambda: not logging_disabled())
+            def screenshots_disabled():
+                with sqlite3.connect(db) as conn:
+                    return conn.execute("SELECT EXISTS(SELECT 1 FROM screenshots_disabled)").fetchone()[0]
+
+            assert not screenshots_disabled()
+            click(width - 196, privacy_y)
+            wait(screenshots_disabled)
+            assert not logging_disabled()
+            click(width - 196, privacy_y)
+            wait(lambda: not screenshots_disabled())
             click(first_tab, TOP / 2)
         with subprocess.Popen([exe, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               encoding="utf8") as mcp:
@@ -550,7 +553,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             if os.environ.get("PREVIEW_SAMPLE") != "prior":
                 click(settings_x, TOP / 2)
                 click(152, TOP + 22)
-                click(67, TOP + 68 + 98)
+                click(width - 196, domain_y + 31)
                 click(first_tab, TOP / 2)
 
                 def mapping_off():

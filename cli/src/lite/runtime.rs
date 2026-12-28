@@ -6,7 +6,8 @@ pub fn launch_configured() -> bool {
     OPTIONS.with(|opts| !opts.borrow().is_empty())
 }
 pub fn configure(cmd: &mut Command) {
-    cmd.env_remove("BROWSERLITE_SOCKS_ENV")
+    cmd.env_remove("BROWSERLITE_FOLD_LOCATOR")
+        .env_remove("BROWSERLITE_SOCKS_ENV")
         .env_remove("AGENT_BROWSER_PROXY_USERNAME")
         .env_remove("AGENT_BROWSER_PROXY_PASSWORD");
     OPTIONS.with(|v| {
@@ -209,6 +210,14 @@ pub(super) fn start_gui(c: &mut Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+fn check_tool(c: &Connection, name: &str, args: &Value) -> Result<()> {
+    crate::mcp::check_lite_call(name, args)?;
+    if crate::mcp::uses_screenshot(name, args) && screenshots_disabled(c)? {
+        return Err("截图工具已禁用".into());
+    }
+    Ok(())
+}
+
 fn invoke_inner(
     c: &mut Connection,
     params: &Value,
@@ -217,7 +226,7 @@ fn invoke_inner(
 ) -> Result<Value> {
     let name = params["name"].as_str().ok_or("missing tool")?;
     let a = &params["arguments"];
-    crate::mcp::check_lite_call(name, a)?;
+    check_tool(c, name, a)?;
     if name == "browserlite" {
         let data = match a["action"].as_str() {
             Some("create") => {
@@ -245,7 +254,7 @@ fn invoke_inner(
             let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             mask_management(&tx, &mut data)?;
             if a["action"] != "proxy_parse" {
-                keywords::Rules::load(&tx)?.apply(&mut data, false)?;
+                keywords::Rules::load(&tx)?.view(&tx).apply(&mut data, false)?;
             }
             tx.commit()?;
             return Ok(response(data, false));
@@ -279,9 +288,7 @@ fn invoke_inner(
         let input = if a["action"] == "bodies" && a["url"].is_string() {
             let (env, _) = select(&tx, a)?.ok_or("环境不存在")?;
             query = a.clone();
-            if mapping::enabled(&tx)? {
-                mapping::inbound(&tx, env, &mut query)?;
-            }
+            mapping::Filters::load(&tx)?.inbound(&tx, env, &mut query)?;
             &query
         } else {
             a
@@ -296,7 +303,7 @@ fn invoke_inner(
             mapping::Filters::load(&tx)?.outbound(&tx, env, &mut data)?;
         }
         if data.get("state").is_some() || data.get("environments").is_some() {
-            keywords::Rules::load(&tx)?.apply(&mut data, false)?;
+            keywords::Rules::load(&tx)?.view(&tx).apply(&mut data, false)?;
         }
         id = data["id"].as_i64();
         if let Some(env) = id.or_else(|| a["id"].as_i64()) {
@@ -323,9 +330,23 @@ fn invoke_inner(
         id = Some(n);
         let filters = mapping::Filters::for_tool(&tx, name)?;
         let mut p = params.clone();
+        let mut fold_locator = false;
         if filters.active() {
-            filters.inbound(&tx, n, &mut p["arguments"])?;
-            crate::mcp::check_lite_call(name, &p["arguments"])?;
+            filters.restore_words(&tx, &mut p["arguments"])?;
+            let locator = match name {
+                "agent_browser_wait_for_text" => Some("text"),
+                "agent_browser_find" => match a["locator"].as_str() {
+                    Some("text" | "label" | "placeholder" | "alt" | "title") => Some("value"),
+                    Some("role") => Some("name"),
+                    _ => None,
+                },
+                _ => None,
+            };
+            fold_locator = locator.is_some_and(|key| a[key] != p["arguments"][key]);
+            if filters.domains {
+                mapping::inbound(&tx, n, &mut p["arguments"])?;
+            }
+            check_tool(&tx, name, &p["arguments"])?;
         }
         if a.get("extraArgs").is_some() {
             return Err("configure launch options in the environment".into());
@@ -364,6 +385,9 @@ fn invoke_inner(
             )?;
         }
         launch(&tx, n, &current, owner.unwrap_or(pid))?;
+        if fold_locator {
+            OPTIONS.with(|v| v.borrow_mut().push(("BROWSERLITE_FOLD_LOCATOR".into(), "1".into())));
+        }
         if let Err(err) = tx.commit() {
             OPTIONS.with(|v| v.borrow_mut().clear());
             return Err(err.into());
@@ -501,7 +525,7 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
         let mut data = json!({"id":id,"network":report,"observed":observed});
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         mask_profile(&tx, &mut data)?;
-        keywords::Rules::load(&tx)?.apply(&mut data, false)?;
+        keywords::Rules::load(&tx)?.view(&tx).apply(&mut data, false)?;
         tx.commit()?;
         return Ok(response(data, false));
     }
@@ -537,7 +561,7 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
             let steps: Vec<Value> = serde_json::from_str(&data)?;
             for step in &steps {
                 let tool = step["name"].as_str().ok_or("invalid flow step")?;
-                crate::mcp::check_lite_call(tool, &step["arguments"])?;
+                check_tool(&c, tool, &step["arguments"])?;
             }
             for (i, mut step) in steps.into_iter().enumerate() {
                 step["arguments"]["session"] = json!(id.to_string());
@@ -562,7 +586,7 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
                 .optional()?
                 .ok_or("step is not part of this environment")?;
             let args: Value = serde_json::from_str(&s)?;
-            crate::mcp::check_lite_call(&name, &args)?;
+            check_tool(&c, &name, &args)?;
             selected.push((seq, name, args));
         }
         for (seq, name, mut a) in selected {
@@ -595,7 +619,7 @@ pub fn dispatch(p: &Value, call: impl Fn(&Value) -> std::result::Result<Value, S
             if let Some((id, _)) = select(&tx, &target)? {
                 mapping::Filters::load(&tx)?.outbound(&tx, id, &mut error)?;
             } else {
-                keywords::Rules::load(&tx)?.apply(&mut error, false)?;
+                keywords::Rules::load(&tx)?.view(&tx).apply(&mut error, false)?;
             }
             tx.commit()?;
             Ok(())

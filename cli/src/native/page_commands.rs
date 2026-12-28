@@ -215,10 +215,12 @@ async fn wait(page: &mut Page<'_>, cmd: &Value, timeout_ms: u64) -> Result<Value
     let field = |key: &str| cmd.get(key).and_then(Value::as_str);
     let timed_out = wait_timed_out(timeout_ms);
     if let Some(text) = field("text") {
-        let expression = format!(
-            "(document.body.innerText || '').includes({})",
-            serde_json::to_string(text).unwrap_or_default()
-        );
+        let needle = serde_json::to_string(text).unwrap_or_default();
+        let expression = if cmd["liteFoldLocator"] == true {
+            format!("(document.body.innerText || '').toLowerCase().includes({needle}.toLowerCase())")
+        } else {
+            format!("(document.body.innerText || '').includes({needle})")
+        };
         page.poll(Probe::Bool(&expression), timeout_ms, &timed_out)
             .await?;
         return Ok(json!({ "waited": "text", "text": text }));

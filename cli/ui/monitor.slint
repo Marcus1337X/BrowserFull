@@ -99,6 +99,12 @@ component Button inherits Rectangle {
         color: root.primary ? white : root.danger ? #bf403b : root.plain ? #0671db : #21232b; }
     tap := TouchArea { enabled: !root.disabled; mouse-cursor: pointer; clicked => { root.fire(); } }
 }
+component SettingsCard inherits Rectangle {
+    background: #ffffff; border-color: #dcdde2; border-width: 1px; border-radius: 12px;
+}
+component SettingsTitle inherits Label {
+    font-size: 18px; font-weight: 600; height: 34px;
+}
 component Field inherits Rectangle {
     in property <string> caption;
     in property <string> hint;
@@ -188,12 +194,14 @@ export component Monitor inherits Window {
     in-out property <string> mapping-target;
     in-out property <bool> mapping-enabled;
     in-out property <string> mapping-preview;
-    private property <int> settings-tab: -1;
+    private property <int> settings-tab: 0;
     callback load-mapping();
     callback toggle-mapping(bool);
     callback assign-port();
     in-out property <bool> logging-disabled;
     callback toggle-logging-disabled(bool);
+    in-out property <bool> screenshots-disabled;
+    callback toggle-screenshots-disabled(bool);
     in-out property <bool> keywords-enabled;
     in property <[KeywordRow]> keyword-rules;
     in-out property <int> word-id;
@@ -287,7 +295,7 @@ export component Monitor inherits Window {
                     }
                     nav := TouchArea { mouse-cursor: pointer; clicked => {
                         if i == 3 || (i == 0 && root.page == 0) {root.choose(-1);}
-                        if i == 3 && root.page != 3 { root.settings-tab = -1; }
+                        if i == 3 && root.page != 3 { root.settings-tab = 0; }
                         root.page = i;
                     } }
                 }
@@ -461,62 +469,49 @@ export component Monitor inherits Window {
                     horizontal-scrollbar-policy: always-off;
                     VerticalLayout {
                         width: config-scroll.visible-width;
-                        padding-left: 32px; padding-right: 32px; padding-top: 24px; padding-bottom: 24px;
-                        alignment: start; spacing: 18px;
-                        Rectangle {
-                            height: 288px;
-                            background: #ffffff; border-color: #dcdde2; border-width: 1px; border-radius: 12px;
-                            Label { x: 24px; y: 18px; height: 28px; text: "域名脱敏"; font-size: 19px; font-weight: 600; }
-                            Label { x: 24px; y: 50px; height: 24px; text: "开关和虚拟入口对所有已有和新建环境生效。"; color: #636366; font-size: 14px; }
-                            CheckBox {
-                                x: 24px; y: 82px; height: 32px; text: "启用 URL 映射";
-                                checked <=> root.mapping-enabled; enabled: !root.saving;
-                                toggled() => { root.toggle-mapping(self.checked); }
+                        padding-left: 24px; padding-right: 24px; padding-top: 18px; padding-bottom: 18px;
+                        alignment: start; spacing: 14px;
+                        SettingsCard {
+                            height: 62px;
+                            SettingsTitle { x: 22px; y: 14px; text: "隐私控制"; }
+                            HorizontalLayout {
+                                x: parent.width - self.width - 22px; y: 14px; height: 34px;
+                                width: 300px; spacing: 18px; alignment: end;
+                                CheckBox { width: 110px; text: "禁用日志"; checked <=> root.logging-disabled;
+                                    toggled() => { root.toggle-logging-disabled(self.checked); } }
+                                CheckBox { width: 162px; text: "禁用截图工具"; checked <=> root.screenshots-disabled;
+                                    toggled() => { root.toggle-screenshots-disabled(self.checked); } }
                             }
-                            Rule { x: 24px; y: 128px; width: parent.width - 48px; }
-                            Field { x: 24px; y: 142px; width: parent.width - 162px;
-                                caption: "目标域名"; hint: "域名或完整 URL，默认 HTTPS";
+                        }
+                        SettingsCard {
+                            height: 170px;
+                            SettingsTitle { x: 22px; y: 14px; text: "域名脱敏"; }
+                            CheckBox { x: parent.width - 184px; y: 14px; width: 162px; height: 34px;
+                                text: "启用 URL 映射"; checked <=> root.mapping-enabled; enabled: !root.saving;
+                                toggled() => { root.toggle-mapping(self.checked); } }
+                            Field { x: 22px; y: 56px; width: parent.width - 156px;
+                                caption: "目标域名"; hint: "域名或网址";
                                 value <=> root.mapping-target; locked: root.saving;
-                                typed(s) => { root.mapping-preview = ""; }
-                            }
-                            Button { x: parent.width - 124px; y: 150px; width: 100px; primary: true;
+                                typed(s) => { root.mapping-preview = ""; } }
+                            Button { x: parent.width - 122px; y: 64px; width: 100px; primary: true;
                                 caption: root.saving ? "分配中…" : "分配端口";
-                                disabled: root.saving || root.mapping-target == ""; fire => { root.assign-port(); }
-                            }
-                            Field { x: 24px; y: 194px; width: parent.width - 162px;
-                                caption: "虚拟入口"; hint: "分配端口后自动生成"; locked: true; value <=> root.mapping-preview; }
-                            Button { x: parent.width - 124px; y: 202px; width: 100px; caption: "复制入口";
+                                disabled: root.saving || root.mapping-target == ""; fire => { root.assign-port(); } }
+                            Field { x: 22px; y: 104px; width: parent.width - 156px;
+                                caption: "虚拟入口"; hint: "自动生成"; locked: true; value <=> root.mapping-preview; }
+                            Button { x: parent.width - 122px; y: 112px; width: 100px; caption: "复制入口";
                                 disabled: root.mapping-preview == ""; fire => { root.copy(root.mapping-preview, "虚拟入口"); } }
-                            Label { x: 24px; y: 248px; height: 24px; font-size: 13px; color: #636366;
-                                text: "分配后自动保存。关闭映射会保留已分配的入口。"; }
                         }
-                        Rectangle {
-                            height: 92px;
-                            background: #ffffff; border-color: #dcdde2; border-width: 1px; border-radius: 12px;
-                            CheckBox {
-                                x: 24px; y: 14px; height: 32px; text: "禁用日志";
-                                checked <=> root.logging-disabled;
-                                toggled() => { root.toggle-logging-disabled(self.checked); }
-                            }
-                            Label { x: 24px; y: 50px; height: 24px; font-size: 14px; color: #636366;
-                                text: "所有环境停止新增操作日志和时间线中的工具调用记录。保留历史记录，不影响网络录制和抓包。"; }
-                        }
-                        Rectangle {
-                            height: 156px + max(1, root.keyword-rules.length) * 46px;
-                            background: #ffffff; border-color: #dcdde2; border-width: 1px; border-radius: 12px;
+                        SettingsCard {
+                            height: 112px + max(1, root.keyword-rules.length) * 46px;
+                            SettingsTitle { x: 22px; y: 14px; text: "关键词脱敏"; }
+                            CheckBox { x: parent.width - 184px; y: 14px; width: 162px; height: 34px;
+                                text: "启用关键词替换"; checked <=> root.keywords-enabled;
+                                toggled() => { root.toggle-keywords(self.checked); } }
+                            Button { x: parent.width - 300px; y: 14px; width: 100px; caption: "添加规则"; primary: true;
+                                fire => { root.edit-rule(0, "", "", false); } }
                             VerticalLayout {
-                                padding-left: 24px; padding-right: 24px; padding-top: 18px; padding-bottom: 16px;
+                                x: 22px; y: 58px; width: parent.width - 44px; height: parent.height - 74px;
                                 spacing: 0px; alignment: start;
-                                HorizontalLayout {
-                                    height: 36px; spacing: 16px;
-                                    Label { text: "关键词脱敏"; font-size: 19px; font-weight: 600; horizontal-stretch: 1; }
-                                    CheckBox { text: "启用关键词替换"; checked <=> root.keywords-enabled;
-                                        toggled() => { root.toggle-keywords(self.checked); } }
-                                    Button { width: 100px; caption: "添加规则"; primary: true;
-                                        fire => { root.edit-rule(0, "", "", false); } }
-                                }
-                                Label { height: 40px; text: "所有环境共用。仅转换工具中的文字，真实页面保持原样。";
-                                    color: #636366; font-size: 14px; }
                                 Rectangle {
                                     height: 38px; background: #f3f4f7; border-radius: 6px;
                                     HorizontalLayout {
@@ -527,7 +522,7 @@ export component Monitor inherits Window {
                                         Label { text: "操作"; width: 152px; horizontal-alignment: center; font-size: 14px; color: #606671; }
                                     }
                                 }
-                                if root.keyword-rules.length == 0: Label { height: 46px; text: "还没有规则，点击「添加规则」开始配置";
+                                if root.keyword-rules.length == 0: Label { height: 46px; text: "暂无规则";
                                     horizontal-alignment: center; font-size: 14px; color: #71757d; }
                                 for rule in root.keyword-rules: Rectangle {
                                     height: 46px;
@@ -680,20 +675,18 @@ export component Monitor inherits Window {
         border-radius: 13px; background: root.dialog == 5 ? transparent : #14213838;
         TouchArea { clicked => { root.dismiss(); } }
         if root.dialog == 7 || root.dialog == 8: Rectangle {
-            width: 490px; height: root.dialog == 8 ? 180px : 288px;
+            width: 490px; height: root.dialog == 8 ? 170px : 260px;
             background: #ffffff; border-radius: 16px;
             TouchArea {}
             VerticalLayout {
                 padding: 22px; spacing: 6px;
                 Label { height: 30px; font-size: 18px; font-weight: 600;
                     text: root.dialog == 8 ? "删除关键词规则？" : root.word-id == 0 ? "添加关键词规则" : "编辑关键词规则"; }
-                if root.dialog == 7: Field { caption: "原词"; hint: "例如 Claude Pro"; value <=> root.word-source; }
-                if root.dialog == 7: Field { caption: "替换词"; hint: "例如 星云专业版"; value <=> root.word-alias; }
+                if root.dialog == 7: Field { caption: "原词"; value <=> root.word-source; }
+                if root.dialog == 7: Field { caption: "替换词"; value <=> root.word-alias; }
                 if root.dialog == 8: Label { text: root.word-source + "  ↔  " + root.word-alias; }
                 Label { vertical-stretch: 1; font-size: 13px; wrap: word-wrap;
-                    color: root.notice != "" ? #bf403b : #636366;
-                    text: root.notice != "" ? root.notice : root.dialog == 8 ? "删除后所有环境都将停用此规则。" :
-                        "包含即替换，不区分大小写，长词优先。还原时使用填写的原词写法。请避开网页已有的替换词。"; }
+                    color: #bf403b; text: root.notice; }
                 HorizontalLayout {
                     height: 33px; spacing: 8px; alignment: end;
                     Button { caption: "取消"; fire => { root.dismiss(); } }

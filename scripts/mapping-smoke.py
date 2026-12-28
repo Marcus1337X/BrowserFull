@@ -50,9 +50,10 @@ class Site(http.server.BaseHTTPRequestHandler):
                 ("Set-Cookie", "sid=mapping-test; Domain=shop.localhost; Path=/; HttpOnly; SameSite=Lax"),
                 ("Set-Cookie", "host_only=1; Path=/; HttpOnly"),
             ))
-        elif self.path == "/final":
+        elif self.path.partition("?")[0] == "/final":
             html = f"""<!doctype html><title>MappingFinal</title>
                 <a id="cross" href="{second_origin}/next">cross origin</a>
+                <a href="/final?appeal=SupportingWikipedia&id=org.wikipedia">query</a>
                 <a href="https://a.shop.localhost/secure">secure</a>
                 <form id="submit" method="post" action="/echo">
                 <input name="payload" value='{{"next":"{second_origin}/body-next"}}'>
@@ -142,18 +143,31 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         request_id = [0]
         session = None
 
-        def call(name, /, **arguments):
+        def rpc(method, params):
             request_id[0] += 1
             mcp.stdin.write(json.dumps({
-                "jsonrpc": "2.0", "id": request_id[0], "method": "tools/call",
-                "params": {"name": name, "arguments": arguments},
+                "jsonrpc": "2.0", "id": request_id[0], "method": method,
+                "params": params,
             }) + "\n")
             mcp.stdin.flush()
             line = mcp.stdout.readline()
-            assert line, f"MCP closed while calling {name}"
+            assert line, f"MCP closed while calling {method}"
             response = json.loads(line)
             assert response.get("id") == request_id[0] and "result" in response, response
             return response["result"]
+
+        def call(name, /, **arguments):
+            return rpc("tools/call", {"name": name, "arguments": arguments})
+
+        def tools():
+            result = {}
+            params = {}
+            while True:
+                page = rpc("tools/list", params)
+                result.update((item["name"], item) for item in page["tools"])
+                if "nextCursor" not in page:
+                    return result
+                params = {"cursor": page["nextCursor"]}
 
         def cleanup():
             if mcp.poll() is not None:
@@ -175,6 +189,26 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         created = json_text(call("browserlite", action="create", config={"capture": True}))
         assert isinstance(created, dict) and created.get("id"), created
         session = str(created["id"])
+        pictures = {"agent_browser_screenshot", "agent_browser_diff_screenshot"}
+        assert pictures <= tools().keys()
+        with sqlite3.connect(db) as conn:
+            conn.execute("INSERT INTO screenshots_disabled VALUES(1)")
+        visible = tools()
+        assert pictures.isdisjoint(visible) and "agent_browser_snapshot" in visible
+        assert "screenshot" not in visible["agent_browser_diff_url"]["inputSchema"]["properties"]
+        for tool, args in [
+            ("agent_browser_screenshot", {}),
+            ("agent_browser_diff_screenshot", {"baseline": "unused.png"}),
+            ("agent_browser_diff_url", {"url1": first_origin, "url2": second_origin, "screenshot": True}),
+            ("agent_browser_batch", {"commands": [["screenshot"]]}),
+            ("agent_browser_batch", {"commands": [["diff", "screenshot", "unused.png"]]}),
+            ("agent_browser_batch", {"commands": [["diff", "url", first_origin, second_origin, "--screenshot"]]}),
+        ]:
+            denied = call(tool, session=session, **args)
+            assert denied.get("isError") and "截图工具已禁用" in str(denied), denied
+        with sqlite3.connect(db) as conn:
+            conn.execute("DELETE FROM screenshots_disabled")
+        assert pictures <= tools().keys()
         virtual_port = free_virtual_port()
         alias = f"http://127.0.0.1:{virtual_port}/start"
         with sqlite3.connect(db) as conn:
@@ -193,9 +227,10 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         assert any(path == "/final" for path, _, _ in observed), observed
 
         def check_keywords():
-            snap = call("agent_browser_snapshot", session=session)
+            snap = call("agent_browser_snapshot", session=session, includeUrls=True)
             text = json.dumps(snap, ensure_ascii=False)
             assert "星云链接" in text and "cross origin" not in text, snap
+            assert "Supporting" in text and "wikipedia" not in text.lower(), snap
             variants = call("agent_browser_eval", session=session,
                             script="'preCROSS ORIGINs / Cross Origin / cross origincross origin'")
             masked = json.dumps(variants, ensure_ascii=False)
@@ -208,7 +243,7 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
             assert json_text(real) is True, real
 
         with sqlite3.connect(db) as conn:
-            conn.execute("INSERT INTO keyword_rules(original,replacement) VALUES('cross origin','星云链接')")
+            conn.execute("INSERT INTO keyword_rules(original,replacement) VALUES('CROSS ORIGIN','星云链接'),('wikipedia','百科星球')")
             conn.execute("INSERT INTO keyword_settings VALUES(1)")
             conn.execute("INSERT INTO logging_disabled VALUES(1)")
             history = conn.execute("SELECT seq FROM log ORDER BY seq").fetchall()
@@ -453,6 +488,18 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         assert not opened.get("isError"), opened
         assert any(path == "/final" for path, _, _ in observed[before:])
         check_keywords()
+        query = "/final?appeal=SupportingWikiPedia&id=org.wikipedia&keyword=%57IKIPEDIA&repeat=x%2By"
+        result = call("agent_browser_eval", session=session,
+                      script="({url:location.origin+" + json.dumps(query) + "})")
+        masked_url = json_text(result)["url"]
+        assert "wikipedia" not in masked_url.lower() and "~" in masked_url, result
+        opened = call("agent_browser_open", session=session, url=masked_url)
+        assert not opened.get("isError") and any(path == query for path, _, _ in observed), opened
+        clicked = call("agent_browser_find", session=session, locator="text",
+                       value="星云链接", exact=True, action="click")
+        assert not clicked.get("isError"), clicked
+        arrived = call("agent_browser_wait_for_text", session=session, text="fixture arrived")
+        assert not arrived.get("isError"), arrived
         assert not call("agent_browser_close", session=session).get("isError")
         print("Existing and new environments share the configured entry; discovered ports stay isolated")
         mcp.stdin.close()
