@@ -160,6 +160,37 @@ fn commands(ui: &Monitor, path: &str, states: &[bool; 3]) {
         .collect(),
     ));
 }
+fn load_keywords(ui: &Monitor, c: &Connection) -> Result<()> {
+    ui.set_keywords_enabled(keywords::enabled(c)?);
+    let rows = keywords::list(c)?.into_iter().map(|r| KeywordRow {
+        id: r.id,
+        original: r.original.into(),
+        replacement: r.replacement.into(),
+        active: r.enabled,
+    });
+    ui.set_keyword_rules(model(rows.collect()));
+    Ok(())
+}
+
+fn change_keywords(ui: &Monitor, change: impl FnOnce(&mut Connection) -> Result<()>) {
+    let result = db(&root()).and_then(|mut c| {
+        let saved = change(&mut c);
+        load_keywords(ui, &c)?;
+        saved
+    });
+    match result {
+        Ok(()) => {
+            ui.set_dialog(0);
+            ui.set_notice("".into());
+        }
+        Err(e) if matches!(ui.get_dialog(), 7 | 8) => ui.set_notice(e.to_string().into()),
+        Err(e) => {
+            toast(ui, &e.to_string());
+            ui.set_toast_error(true);
+        }
+    }
+}
+
 fn toast(ui: &Monitor, message: &str) {
     ui.set_toast_error(false);
     ui.set_toast(message.into());
@@ -671,6 +702,7 @@ pub fn gui() -> Result<()> {
         let load = || -> Result<()> {
             let c = db(&root())?;
             w.set_mapping_enabled(mapping::enabled(&c)?);
+            load_keywords(&w, &c)?;
             let (target, preview) = mapping::entry(&c)?;
             w.set_mapping_target(target.into());
             w.set_mapping_preview(preview.into());
@@ -680,6 +712,28 @@ pub fn gui() -> Result<()> {
             toast(&w, &e.to_string());
             w.set_toast_error(true);
         }
+    });
+    let weak = ui.as_weak();
+    ui.on_toggle_keywords(move |on| {
+        let w = weak.unwrap();
+        w.set_keywords_enabled(!on);
+        change_keywords(&w, |c| keywords::set_enabled(c, on));
+    });
+    let weak = ui.as_weak();
+    ui.on_toggle_rule(move |id, on| {
+        change_keywords(&weak.unwrap(), |c| keywords::update(c, id, Some(on)));
+    });
+    let weak = ui.as_weak();
+    ui.on_save_rule(move || {
+        let w = weak.unwrap();
+        change_keywords(&w, |c| {
+            keywords::save(c, w.get_word_id(), w.get_word_source().as_str(), w.get_word_alias().as_str())
+        });
+    });
+    let weak = ui.as_weak();
+    ui.on_delete_rule(move || {
+        let w = weak.unwrap();
+        change_keywords(&w, |c| keywords::update(c, w.get_word_id(), None));
     });
     let weak = ui.as_weak();
     ui.on_toggle_mapping(move |on| {

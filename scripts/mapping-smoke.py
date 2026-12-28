@@ -192,6 +192,25 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         assert any(path == "/start" for path, _, _ in observed), observed
         assert any(path == "/final" for path, _, _ in observed), observed
 
+        def check_keywords():
+            snap = call("agent_browser_snapshot", session=session)
+            text = json.dumps(snap, ensure_ascii=False)
+            assert "星云链接" in text and "cross origin" not in text, snap
+            wait = call("agent_browser_wait_for_text", session=session, text="星云链接")
+            assert not wait.get("isError"), wait
+            real = call("agent_browser_eval", session=session,
+                        script="document.querySelector('#cross').textContent === 'cross origin'")
+            assert json_text(real) is True, real
+
+        with sqlite3.connect(db) as conn:
+            conn.execute("INSERT INTO keyword_rules(original,replacement) VALUES('cross origin','星云链接')")
+            conn.execute("INSERT INTO keyword_settings VALUES(1)")
+        check_keywords()
+        with sqlite3.connect(db) as conn:
+            conn.execute("DELETE FROM keyword_settings")
+        snap = call("agent_browser_snapshot", session=session)
+        assert "cross origin" in str(snap), snap
+
         current = call("agent_browser_get_url", session=session)
         assert not current.get("isError"), current
         current_text = json.dumps(current, ensure_ascii=False)
@@ -410,12 +429,15 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         # A newly created (not copied) environment must accept the same global
         # entry but cannot resolve another environment's discovered port.
         session = str(json_text(call("browserlite", action="create"))["id"])
+        with sqlite3.connect(db) as conn:
+            conn.execute("INSERT INTO keyword_settings VALUES(1)")
         private = call("agent_browser_open", session=session, url=second_alias)
         assert private.get("isError") and "虚拟入口不存在" in str(private), private
         before = len(observed)
         opened = call("agent_browser_open", session=session, url=alias)
         assert not opened.get("isError"), opened
         assert any(path == "/final" for path, _, _ in observed[before:])
+        check_keywords()
         assert not call("agent_browser_close", session=session).get("isError")
         print("Existing and new environments share the configured entry; discovered ports stay isolated")
         mcp.stdin.close()

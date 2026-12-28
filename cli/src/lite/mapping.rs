@@ -3,7 +3,60 @@ use rusqlite::TransactionBehavior;
 use std::{collections::HashSet, io::ErrorKind, net::TcpListener};
 use url::Url;
 mod transform;
-pub(super) use transform::{body, mime_type, outbound, structured_mime};
+pub(super) use transform::{looks_form, mime_type, outbound, structured_mime};
+#[cfg(test)]
+use transform::body;
+
+// Keep one snapshot of both switches and the rules for the entire call.
+pub(super) struct Filters {
+    pub domains: bool,
+    words: keywords::Rules,
+}
+
+impl Filters {
+    pub fn load(c: &Connection) -> Result<Self> {
+        Ok(Self {
+            domains: enabled(c)?,
+            words: keywords::Rules::load(c)?,
+        })
+    }
+
+    pub fn for_tool(c: &Connection, name: &str) -> Result<Self> {
+        if keywords::opaque_tool(name) {
+            return Ok(Self { domains: enabled(c)?, words: Default::default() });
+        }
+        Self::load(c)
+    }
+
+    pub fn active(&self) -> bool {
+        self.domains || self.words.active()
+    }
+
+    pub fn inbound(&self, c: &Connection, id: i64, args: &mut Value) -> Result<()> {
+        self.words.apply(args, true)?;
+        if self.domains {
+            inbound(c, id, args)?;
+        }
+        Ok(())
+    }
+
+    pub fn outbound(&self, c: &Connection, id: i64, data: &mut Value) -> Result<()> {
+        if self.domains {
+            outbound(c, id, data)?;
+        }
+        self.words.apply(data, false)
+    }
+
+    pub fn body(&self, c: &Connection, id: i64, meta: &Value, bytes: &[u8]) -> Result<Option<Vec<u8>>> {
+        let mapped = if self.domains {
+            transform::body(c, id, meta, bytes)?
+        } else {
+            None
+        };
+        let changed = self.words.body(mime_type(meta), mapped.as_deref().unwrap_or(bytes), false)?;
+        Ok(changed.or(mapped))
+    }
+}
 
 pub(super) const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS virtual_enabled(env INTEGER PRIMARY KEY);
@@ -231,7 +284,7 @@ fn authorize(args: &Value, url: &str) -> Result<()> {
 
 // HAR is an export copy. Transform it before the first byte reaches the destination.
 pub(crate) fn map_har(har: &mut Value) -> std::result::Result<(), String> {
-    with_active_mapping(|c, id| outbound(c, id, har))
+    with_active_mapping(|c, id| Filters::load(c)?.outbound(c, id, har))
 }
 
 // Cookie JSON files are read in the tool subprocess, after the normal
@@ -244,6 +297,9 @@ pub(crate) fn restore_cookie_file(
         return Ok(());
     }
     with_active_mapping(|c, id| {
+        if !enabled(c)? {
+            return Ok(());
+        }
         let items: Vec<Value> = serde_json::from_str(raw)?;
         for (cookie, source) in cookies.iter_mut().zip(items) {
             if source["partitionKeyOpaque"] == true {
@@ -305,9 +361,7 @@ fn with_active_mapping(
     (|| -> Result<()> {
         let mut c = db(&root())?;
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if enabled(&tx)? {
-            f(&tx, id)?;
-        }
+        f(&tx, id)?;
         tx.commit()?;
         Ok(())
     })()

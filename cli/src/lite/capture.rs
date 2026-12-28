@@ -228,8 +228,8 @@ pub fn query(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
     )?;
     let mut meta: Value = serde_json::from_str(&meta)?;
     let file = dir.join("bodies").join(file);
-    let mapped = mapping::enabled(c)?;
-    let body = mapped_body(c, id, &file, &meta, mapped, complete)?;
+    let filters = mapping::Filters::load(c)?;
+    let body = mapped_body(c, id, &file, &meta, &filters, complete)?;
     let total = if let Some(body) = &body {
         body.len() as u64
     } else {
@@ -241,10 +241,8 @@ pub fn query(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
         hash
     };
     let mut error = json!(error);
-    if mapped {
-        mapping::outbound(c, id, &mut meta)?;
-        mapping::outbound(c, id, &mut error)?;
-    }
+    filters.outbound(c, id, &mut meta)?;
+    filters.outbound(c, id, &mut error)?;
     let offset = a["offset"].as_u64().unwrap_or_default();
     if offset > total {
         return Err("offset exceeds body length".into());
@@ -274,16 +272,16 @@ pub(super) fn mapped_body(
     id: i64,
     path: &Path,
     meta: &Value,
-    mapped: bool,
+    filters: &mapping::Filters,
     complete: bool,
 ) -> Result<Option<Vec<u8>>> {
-    if !mapped || !mapping::structured_mime(mapping::mime_type(meta)) {
+    if !filters.active() || !mapping::structured_mime(mapping::mime_type(meta)) {
         return Ok(None);
     }
     if !complete {
         return Err("无法安全转换不完整的正文".into());
     }
-    mapping::body(c, id, meta, &fs::read(path)?)
+    filters.body(c, id, meta, &fs::read(path)?)
 }
 
 fn content_length(headers: &Value) -> Option<u64> {

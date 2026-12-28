@@ -8,6 +8,7 @@ export struct Profile {
 }
 export struct Entry { time: string, tool: string, bad: bool }
 export struct Client { name: string, command: string, connected: bool }
+export struct KeywordRow { id: int, original: string, replacement: string, active: bool }
 component Label inherits Text {
     font-size: 16px; color: #1d1d1f; vertical-alignment: center; overflow: elide;
 }
@@ -191,6 +192,22 @@ export component Monitor inherits Window {
     callback load-mapping();
     callback toggle-mapping(bool);
     callback assign-port();
+    in-out property <bool> keywords-enabled;
+    in property <[KeywordRow]> keyword-rules;
+    in-out property <int> word-id;
+    in-out property <string> word-source;
+    in-out property <string> word-alias;
+    callback toggle-keywords(bool);
+    callback toggle-rule(int, bool);
+    callback save-rule();
+    callback delete-rule();
+    function edit-rule(id: int, source: string, alias: string, remove: bool) {
+        root.word-id = id;
+        root.word-source = source;
+        root.word-alias = alias;
+        root.notice = "";
+        root.dialog = remove ? 8 : 7;
+    }
     in-out property <int> protocol;
     in-out property <string> host;
     in-out property <string> port;
@@ -436,31 +453,93 @@ export component Monitor inherits Window {
                 }
             }
             if root.settings-tab == 1: Rectangle {
-                x: 32px; y: 68px; width: parent.width - 64px; height: 288px;
-                background: #ffffff; border-color: #dcdde2; border-width: 1px; border-radius: 12px;
-                Label { x: 24px; y: 18px; height: 28px; text: "域名脱敏"; font-size: 19px; font-weight: 600; }
-                Label { x: 24px; y: 50px; height: 24px; text: "开关和虚拟入口对所有已有和新建环境生效。"; color: #636366; font-size: 14px; }
-                CheckBox {
-                    x: 24px; y: 82px; height: 32px; text: "启用 URL 映射";
-                    checked <=> root.mapping-enabled; enabled: !root.saving;
-                    toggled() => { root.toggle-mapping(self.checked); }
+                y: 44px; height: parent.height - 44px;
+                config-scroll := ScrollView {
+                    vertical-scrollbar-policy: as-needed;
+                    horizontal-scrollbar-policy: always-off;
+                    VerticalLayout {
+                        width: config-scroll.visible-width;
+                        padding-left: 32px; padding-right: 32px; padding-top: 24px; padding-bottom: 24px;
+                        alignment: start; spacing: 18px;
+                        Rectangle {
+                            height: 288px;
+                            background: #ffffff; border-color: #dcdde2; border-width: 1px; border-radius: 12px;
+                            Label { x: 24px; y: 18px; height: 28px; text: "域名脱敏"; font-size: 19px; font-weight: 600; }
+                            Label { x: 24px; y: 50px; height: 24px; text: "开关和虚拟入口对所有已有和新建环境生效。"; color: #636366; font-size: 14px; }
+                            CheckBox {
+                                x: 24px; y: 82px; height: 32px; text: "启用 URL 映射";
+                                checked <=> root.mapping-enabled; enabled: !root.saving;
+                                toggled() => { root.toggle-mapping(self.checked); }
+                            }
+                            Rule { x: 24px; y: 128px; width: parent.width - 48px; }
+                            Field { x: 24px; y: 142px; width: parent.width - 162px;
+                                caption: "目标域名"; hint: "域名或完整 URL，默认 HTTPS";
+                                value <=> root.mapping-target; locked: root.saving;
+                                typed(s) => { root.mapping-preview = ""; }
+                            }
+                            Button { x: parent.width - 124px; y: 150px; width: 100px; primary: true;
+                                caption: root.saving ? "分配中…" : "分配端口";
+                                disabled: root.saving || root.mapping-target == ""; fire => { root.assign-port(); }
+                            }
+                            Field { x: 24px; y: 194px; width: parent.width - 162px;
+                                caption: "虚拟入口"; hint: "分配端口后自动生成"; locked: true; value <=> root.mapping-preview; }
+                            Button { x: parent.width - 124px; y: 202px; width: 100px; caption: "复制入口";
+                                disabled: root.mapping-preview == ""; fire => { root.copy(root.mapping-preview, "虚拟入口"); } }
+                            Label { x: 24px; y: 248px; height: 24px; font-size: 13px; color: #636366;
+                                text: "分配后自动保存。关闭映射会保留已分配的入口。"; }
+                        }
+                        Rectangle {
+                            height: 156px + max(1, root.keyword-rules.length) * 46px;
+                            background: #ffffff; border-color: #dcdde2; border-width: 1px; border-radius: 12px;
+                            VerticalLayout {
+                                padding-left: 24px; padding-right: 24px; padding-top: 18px; padding-bottom: 16px;
+                                spacing: 0px; alignment: start;
+                                HorizontalLayout {
+                                    height: 36px; spacing: 16px;
+                                    Label { text: "关键词脱敏"; font-size: 19px; font-weight: 600; horizontal-stretch: 1; }
+                                    CheckBox { text: "启用关键词替换"; checked <=> root.keywords-enabled;
+                                        toggled() => { root.toggle-keywords(self.checked); } }
+                                    Button { width: 100px; caption: "添加规则"; primary: true;
+                                        fire => { root.edit-rule(0, "", "", false); } }
+                                }
+                                Label { height: 40px; text: "所有环境共用。仅转换工具中的文字，真实页面保持原样。";
+                                    color: #636366; font-size: 14px; }
+                                Rectangle {
+                                    height: 38px; background: #f3f4f7; border-radius: 6px;
+                                    HorizontalLayout {
+                                        padding-left: 12px; spacing: 12px;
+                                        Label { text: "原词"; width: 30%; font-size: 14px; color: #606671; }
+                                        Label { text: "替换词"; horizontal-stretch: 1; font-size: 14px; color: #606671; }
+                                        Label { text: "启用"; width: 72px; font-size: 14px; color: #606671; }
+                                        Label { text: "操作"; width: 152px; horizontal-alignment: center; font-size: 14px; color: #606671; }
+                                    }
+                                }
+                                if root.keyword-rules.length == 0: Label { height: 46px; text: "还没有规则，点击「添加规则」开始配置";
+                                    horizontal-alignment: center; font-size: 14px; color: #71757d; }
+                                for rule in root.keyword-rules: Rectangle {
+                                    height: 46px;
+                                    HorizontalLayout {
+                                        padding-left: 12px; spacing: 12px;
+                                        Label { text: rule.original; width: 30%; font-size: 15px; color: rule.active ? #21232b : #848995; }
+                                        Label { text: rule.replacement; horizontal-stretch: 1; font-size: 15px; color: rule.active ? #21232b : #848995; }
+                                        Rectangle { width: 72px;
+                                            CheckBox { x: 2px; checked: rule.active;
+                                                toggled() => { root.toggle-rule(rule.id, self.checked); } }
+                                        }
+                                        HorizontalLayout {
+                                            width: 152px; spacing: 0px;
+                                            Button { plain: true; caption: "编辑";
+                                                fire => { root.edit-rule(rule.id, rule.original, rule.replacement, false); } }
+                                            Button { plain: true; danger: true; caption: "删除";
+                                                fire => { root.edit-rule(rule.id, rule.original, rule.replacement, true); } }
+                                        }
+                                    }
+                                    Rule { y: parent.height - 1px; }
+                                }
+                            }
+                        }
+                    }
                 }
-                Rule { x: 24px; y: 128px; width: parent.width - 48px; }
-                Field { x: 24px; y: 142px; width: parent.width - 162px;
-                    caption: "目标域名"; hint: "域名或完整 URL，默认 HTTPS";
-                    value <=> root.mapping-target; locked: root.saving;
-                    typed(s) => { root.mapping-preview = ""; }
-                }
-                Button { x: parent.width - 124px; y: 150px; width: 100px; primary: true;
-                    caption: root.saving ? "分配中…" : "分配端口";
-                    disabled: root.saving || root.mapping-target == ""; fire => { root.assign-port(); }
-                }
-                Field { x: 24px; y: 194px; width: parent.width - 162px;
-                    caption: "虚拟入口"; hint: "分配端口后自动生成"; locked: true; value <=> root.mapping-preview; }
-                Button { x: parent.width - 124px; y: 202px; width: 100px; caption: "复制入口";
-                    disabled: root.mapping-preview == ""; fire => { root.copy(root.mapping-preview, "虚拟入口"); } }
-                Label { x: 24px; y: 248px; height: 24px; font-size: 13px; color: #636366;
-                    text: "分配后自动保存。关闭映射会保留已分配的入口。"; }
             }
             if root.settings-tab == 0: VerticalLayout {
                 y: 44px; height: parent.height - 44px;
@@ -587,6 +666,29 @@ export component Monitor inherits Window {
     if root.dialog != 0: Rectangle {
         border-radius: 13px; background: root.dialog == 5 ? transparent : #14213838;
         TouchArea { clicked => { root.dismiss(); } }
+        if root.dialog == 7 || root.dialog == 8: Rectangle {
+            width: 490px; height: root.dialog == 8 ? 180px : 288px;
+            background: #ffffff; border-radius: 16px;
+            TouchArea {}
+            VerticalLayout {
+                padding: 22px; spacing: 6px;
+                Label { height: 30px; font-size: 18px; font-weight: 600;
+                    text: root.dialog == 8 ? "删除关键词规则？" : root.word-id == 0 ? "添加关键词规则" : "编辑关键词规则"; }
+                if root.dialog == 7: Field { caption: "原词"; hint: "例如 Claude Pro"; value <=> root.word-source; }
+                if root.dialog == 7: Field { caption: "替换词"; hint: "例如 星云专业版"; value <=> root.word-alias; }
+                if root.dialog == 8: Label { text: root.word-source + "  ↔  " + root.word-alias; }
+                Label { vertical-stretch: 1; font-size: 13px; wrap: word-wrap;
+                    color: root.notice != "" ? #bf403b : #636366;
+                    text: root.notice != "" ? root.notice : root.dialog == 8 ? "删除后所有环境都将停用此规则。" :
+                        "区分大小写，长词优先。请选择网页中不会自然出现的替换词，以免还原时混淆。"; }
+                HorizontalLayout {
+                    height: 33px; spacing: 8px; alignment: end;
+                    Button { caption: "取消"; fire => { root.dismiss(); } }
+                    Button { caption: root.dialog == 8 ? "删除" : "保存"; primary: true; danger: root.dialog == 8;
+                        fire => { if root.dialog == 8 { root.delete-rule(); } else { root.save-rule(); } } }
+                }
+            }
+        }
         if root.dialog == 5: Rectangle {
             x: clamp(root.mx,2px,root.width - self.width - 2px);
             y: clamp(root.my,2px,root.height - self.height - 2px);

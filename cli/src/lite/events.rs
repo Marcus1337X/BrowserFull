@@ -29,9 +29,10 @@ pub fn record(c: &Connection, id: i64, session: &str, event: &CdpEvent) -> Resul
     };
     // The capture loop still needs the original headers and byte counts. Only
     // persist the event copy after registering newly observed origins.
-    let tx = if mapping::enabled(c)? {
+    let filters = mapping::Filters::load(c)?;
+    let tx = if filters.active() {
         let tx = rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate)?;
-        mapping::outbound(&tx, id, &mut details)?;
+        filters.outbound(&tx, id, &mut details)?;
         Some(tx)
     } else {
         None
@@ -81,8 +82,8 @@ fn export_body(c: &Connection, dir: &Path, id: i64, seq: i64, formatted: bool) -
         uuid::Uuid::new_v4(),
         if formatted { "json" } else { "bin" }
     ));
-    let mapped = mapping::enabled(c)?;
-    let transformed = capture::mapped_body(c, id, &src, &meta, mapped, complete)?;
+    let filters = mapping::Filters::load(c)?;
+    let transformed = capture::mapped_body(c, id, &src, &meta, &filters, complete)?;
     let output = if formatted {
         let value: Value = match transformed.as_deref() {
             Some(bytes) => serde_json::from_slice(bytes)?,
@@ -140,9 +141,7 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
                 data.push(json!({"name":tool,"arguments":args}));
             }
             let mut steps = json!(data);
-            if mapping::enabled(c)? {
-                mapping::outbound(c, id, &mut steps)?;
-            }
+            mapping::Filters::load(c)?.outbound(c, id, &mut steps)?;
             c.execute(
                 "INSERT OR REPLACE INTO flows VALUES(?,?,?)",
                 params![id, name()?, steps.to_string()],
@@ -212,7 +211,7 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
         .map(regex_lite::Regex::new)
         .transpose()?;
     let export = action == "events_export";
-    let mapped = mapping::enabled(c)?;
+    let filters = mapping::Filters::load(c)?;
     let limit = c.query_row("SELECT value FROM settings WHERE key='pageSize'", [], |r| {
         r.get::<_, usize>(0)
     })?;
@@ -242,9 +241,7 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
     for item in iter {
         let text = item?;
         let mut v: Value = serde_json::from_str(&text)?;
-        if mapped {
-            mapping::outbound(c, id, &mut v)?;
-        }
+        filters.outbound(c, id, &mut v)?;
         let url = v["url"].as_str().unwrap_or_default();
         let at = v["at"].as_str().unwrap_or_default();
         if [
@@ -275,7 +272,7 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
             if count > 0 {
                 f.write_all(b",")?
             }
-            if mapped {
+            if filters.active() {
                 serde_json::to_writer(f, &v)?;
             } else {
                 f.write_all(text.as_bytes())?;

@@ -615,7 +615,7 @@ impl Mapper<'_> {
     }
 }
 
-fn looks_form(s: &str) -> bool {
+pub(in crate::lite) fn looks_form(s: &str) -> bool {
     s.split_once('=').is_some_and(|(key, _)| {
         !key.is_empty()
             && key

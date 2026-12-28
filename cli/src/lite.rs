@@ -50,6 +50,7 @@ fn db(dir: &Path) -> Result<Connection> {
     )?;
     c.execute_batch(events::SCHEMA)?;
     c.execute_batch(mapping::SCHEMA)?;
+    c.execute_batch(keywords::SCHEMA)?;
     mapping::migrate(&c)?;
     Ok(c)
 }
@@ -397,6 +398,7 @@ pub mod bundle;
 pub mod capture;
 pub mod debug;
 mod events;
+mod keywords;
 pub mod locale;
 mod mapping;
 pub(crate) use mapping::{map_har, restore_cookie_file};

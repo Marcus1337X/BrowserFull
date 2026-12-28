@@ -244,6 +244,9 @@ fn invoke_inner(
         if let Some(mut data) = data {
             let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             mask_management(&tx, &mut data)?;
+            if a["action"] != "proxy_parse" {
+                keywords::Rules::load(&tx)?.apply(&mut data, false)?;
+            }
             tx.commit()?;
             return Ok(response(data, false));
         }
@@ -290,18 +293,20 @@ fn invoke_inner(
             Some("bodies" | "log" | "flows" | "flow_save" | "task_start")
         ) {
             let (env, _) = select(&tx, a)?.ok_or("环境不存在")?;
-            if mapping::enabled(&tx)? {
-                mapping::outbound(&tx, env, &mut data)?;
-            }
+            mapping::Filters::load(&tx)?.outbound(&tx, env, &mut data)?;
+        }
+        if data.get("state").is_some() || data.get("environments").is_some() {
+            keywords::Rules::load(&tx)?.apply(&mut data, false)?;
         }
         id = data["id"].as_i64();
         if let Some(env) = id.or_else(|| a["id"].as_i64()) {
-            if mapping::enabled(&tx)? {
+            let filters = mapping::Filters::load(&tx)?;
+            if filters.active() {
                 let mut args = a.clone();
                 if let Some(config) = args.get_mut("config").and_then(Value::as_object_mut) {
                     config.remove("proxy");
                 }
-                mapping::outbound(&tx, env, &mut args)?;
+                filters.outbound(&tx, env, &mut args)?;
                 logged_args = Some(args);
             }
         }
@@ -316,10 +321,10 @@ fn invoke_inner(
         };
         let (n, cfg) = select(&tx, &target)?.ok_or("环境不存在")?;
         id = Some(n);
-        let mapped = mapping::enabled(&tx)?;
+        let filters = mapping::Filters::for_tool(&tx, name)?;
         let mut p = params.clone();
-        if mapped {
-            mapping::inbound(&tx, n, &mut p["arguments"])?;
+        if filters.active() {
+            filters.inbound(&tx, n, &mut p["arguments"])?;
             crate::mcp::check_lite_call(name, &p["arguments"])?;
         }
         if a.get("extraArgs").is_some() {
@@ -407,12 +412,14 @@ fn invoke_inner(
         {
             release(c, n)?;
         }
-        if mapped {
+        if filters.active() {
             let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let mut args = a.clone();
-            mapping::outbound(&tx, n, &mut args)?;
-            mapping::outbound(&tx, n, &mut value)?;
-            value["_meta"]["browserlite/virtualOrigins"] = json!(true);
+            filters.outbound(&tx, n, &mut args)?;
+            filters.outbound(&tx, n, &mut value)?;
+            if filters.domains {
+                value["_meta"]["browserlite/virtualOrigins"] = json!(true);
+            }
             tx.commit()?;
             logged_args = Some(args);
         }
@@ -489,6 +496,7 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
         let mut data = json!({"id":id,"network":report,"observed":observed});
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         mask_profile(&tx, &mut data)?;
+        keywords::Rules::load(&tx)?.apply(&mut data, false)?;
         tx.commit()?;
         return Ok(response(data, false));
     }
@@ -580,9 +588,9 @@ pub fn dispatch(p: &Value, call: impl Fn(&Value) -> std::result::Result<Value, S
                 json!({})
             };
             if let Some((id, _)) = select(&tx, &target)? {
-                if mapping::enabled(&tx)? {
-                    mapping::outbound(&tx, id, &mut error)?;
-                }
+                mapping::Filters::load(&tx)?.outbound(&tx, id, &mut error)?;
+            } else {
+                keywords::Rules::load(&tx)?.apply(&mut error, false)?;
             }
             tx.commit()?;
             Ok(())
