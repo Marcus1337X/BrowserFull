@@ -14,7 +14,11 @@ CREATE TABLE IF NOT EXISTS keyword_rules(
 );";
 
 pub(super) fn enabled(c: &Connection) -> Result<bool> {
-    Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM keyword_settings)", [], |r| r.get(0))?)
+    Ok(
+        c.query_row("SELECT EXISTS(SELECT 1 FROM keyword_settings)", [], |r| {
+            r.get(0)
+        })?,
+    )
 }
 
 pub(super) fn set_enabled(c: &Connection, on: bool) -> Result<()> {
@@ -34,13 +38,16 @@ pub(super) struct Rule {
 }
 
 pub(super) fn list(c: &Connection) -> Result<Vec<Rule>> {
-    let mut stmt = c.prepare("SELECT id,original,replacement,enabled FROM keyword_rules ORDER BY id")?;
-    let rows = stmt.query_map([], |r| Ok(Rule {
-        id: r.get(0)?,
-        original: r.get(1)?,
-        replacement: r.get(2)?,
-        enabled: r.get(3)?,
-    }))?;
+    let mut stmt =
+        c.prepare("SELECT id,original,replacement,enabled FROM keyword_rules ORDER BY id")?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Rule {
+            id: r.get(0)?,
+            original: r.get(1)?,
+            replacement: r.get(2)?,
+            enabled: r.get(3)?,
+        })
+    })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -63,11 +70,15 @@ pub(super) fn save(c: &mut Connection, id: i32, original: &str, replacement: &st
         return Err("原词或替换词已被其他规则使用，包括已停用的规则".into());
     }
     if id == 0 {
-        tx.execute("INSERT INTO keyword_rules(original,replacement) VALUES(?,?)", [a, b])?;
+        tx.execute(
+            "INSERT INTO keyword_rules(original,replacement) VALUES(?,?)",
+            [a, b],
+        )?;
     } else if tx.execute(
         "UPDATE keyword_rules SET original=?,replacement=? WHERE id=?",
         params![a, b, id],
-    )? == 0 {
+    )? == 0
+    {
         return Err("该规则已删除".into());
     }
     tx.commit()?;
@@ -76,7 +87,10 @@ pub(super) fn save(c: &mut Connection, id: i32, original: &str, replacement: &st
 
 pub(super) fn update(c: &Connection, id: i32, on: Option<bool>) -> Result<()> {
     let count = match on {
-        Some(on) => c.execute("UPDATE keyword_rules SET enabled=? WHERE id=?", params![on, id])?,
+        Some(on) => c.execute(
+            "UPDATE keyword_rules SET enabled=? WHERE id=?",
+            params![on, id],
+        )?,
         None => c.execute("DELETE FROM keyword_rules WHERE id=?", [id])?,
     };
     if count == 0 {
@@ -105,7 +119,11 @@ impl Rules {
                     (r.replacement, r.original, true),
                 ] {
                     let ch = from.chars().next().ok_or("关键词不能为空")?;
-                    rules.by_first.entry(ch).or_default().push((from, to, reverse));
+                    rules
+                        .by_first
+                        .entry(ch)
+                        .or_default()
+                        .push((from, to, reverse));
                 }
             }
             for items in rules.by_first.values_mut() {
@@ -126,7 +144,9 @@ impl Rules {
             if i < end {
                 continue;
             }
-            let Some(items) = self.by_first.get(&ch) else { continue };
+            let Some(items) = self.by_first.get(&ch) else {
+                continue;
+            };
             for (from, to, direction) in items {
                 if !s[i..].starts_with(from) {
                     continue;
@@ -148,9 +168,11 @@ impl Rules {
 
     fn text(&self, s: &str, reverse: bool) -> String {
         // Do not reinterpret URLs, virtual aliases, element references or markup.
-        static PROTECTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+        static PROTECTED: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(
             r#"(?ism)^[ \t]*-[ \t]+[a-z]+[ \t]+["\[]|<script\b[^>]*>.*?</script\s*>|<style\b[^>]*>.*?</style\s*>|<!--.*?-->|</?[a-z][^>]*>|(?:[a-z][a-z0-9+.-]*:)?//[^\s"'<>]+|(?:v[0-9a-f]{16}\.)+invalid\b|127\.0\.0\.1:[0-9]+|(?:@|ref=)e[0-9]+\b|\bagent_browser_[a-z_]+\b"#
-        ).unwrap());
+        ).unwrap()
+        });
         let mut out = String::with_capacity(s.len());
         let mut end = 0;
         for m in PROTECTED.find_iter(s) {
@@ -164,29 +186,103 @@ impl Rules {
 }
 
 fn protected(key: &str) -> bool {
-    matches!(key,
-        "id" | "ref" | "role" | "type" | "tool" | "action" | "method" | "event" | "status"
-        | "session" | "requestid" | "frameid" | "loaderid" | "tab" | "seq" | "task"
-        | "key" | "locator" | "button" | "modifiers" | "selector" | "namespace"
-        | "url" | "urls" | "origin" | "location" | "href" | "src" | "domain" | "host"
-        | "hostname" | "referer" | "referrer" | "alloweddomains" | "proxy"
-        | "file" | "filename" | "path" | "mimetype" | "encoding" | "base64" | "sha256"
-        | "headers" | "requestheaders" | "responseheaders" | "headerstext"
-        | "requestheaderstext" | "responseheaderstext" | "cookie" | "cookies" | "set-cookie"
-        | "authorization" | "proxy-authorization" | "credentials" | "secret" | "apikey"
-        | "pattern" | "urlpattern" | "function" | "script" | "scriptsource" | "expression" | "functiondeclaration" | "extraargs"
-        | "commands" | "raw" | "_meta" | "protocol" | "user" | "username" | "seed"
-        | "timezone" | "language" | "locale" | "ip" | "kernel" | "regex" | "resource"
-        | "resourceid" | "targetid" | "executioncontextid" | "sessionid"
-    ) || key.ends_with("token") || key.ends_with("password")
-        || key.ends_with("secret") || key.ends_with("api_key")
+    matches!(
+        key,
+        "id" | "ref"
+            | "role"
+            | "type"
+            | "tool"
+            | "action"
+            | "method"
+            | "event"
+            | "status"
+            | "session"
+            | "requestid"
+            | "frameid"
+            | "loaderid"
+            | "tab"
+            | "seq"
+            | "task"
+            | "key"
+            | "locator"
+            | "button"
+            | "modifiers"
+            | "selector"
+            | "namespace"
+            | "url"
+            | "urls"
+            | "origin"
+            | "location"
+            | "href"
+            | "src"
+            | "domain"
+            | "host"
+            | "hostname"
+            | "referer"
+            | "referrer"
+            | "alloweddomains"
+            | "proxy"
+            | "file"
+            | "filename"
+            | "path"
+            | "mimetype"
+            | "encoding"
+            | "base64"
+            | "sha256"
+            | "headers"
+            | "requestheaders"
+            | "responseheaders"
+            | "headerstext"
+            | "requestheaderstext"
+            | "responseheaderstext"
+            | "cookie"
+            | "cookies"
+            | "set-cookie"
+            | "authorization"
+            | "proxy-authorization"
+            | "credentials"
+            | "secret"
+            | "apikey"
+            | "pattern"
+            | "urlpattern"
+            | "function"
+            | "script"
+            | "scriptsource"
+            | "expression"
+            | "functiondeclaration"
+            | "extraargs"
+            | "commands"
+            | "raw"
+            | "_meta"
+            | "protocol"
+            | "user"
+            | "username"
+            | "seed"
+            | "timezone"
+            | "language"
+            | "locale"
+            | "ip"
+            | "kernel"
+            | "regex"
+            | "resource"
+            | "resourceid"
+            | "targetid"
+            | "executioncontextid"
+            | "sessionid"
+    ) || key.ends_with("token")
+        || key.ends_with("password")
+        || key.ends_with("secret")
+        || key.ends_with("api_key")
 }
 
 pub(super) fn opaque_tool(name: &str) -> bool {
     name.starts_with("agent_browser_cookies_")
         || name.starts_with("agent_browser_auth_")
         || name.starts_with("agent_browser_storage_")
-        || matches!(name, "agent_browser_set_credentials" | "agent_browser_set_headers")
+        || matches!(
+            name,
+            "agent_browser_set_credentials" | "agent_browser_set_headers"
+        )
 }
 
 impl Rules {
@@ -208,43 +304,88 @@ impl Rules {
                 }
             }
             Value::Object(map) => {
-                if map.get("type").and_then(Value::as_str).is_some_and(|s|
-                    matches!(s, "image" | "audio" | "password"))
-                    || map.get("tool").or_else(|| map.get("event")).and_then(Value::as_str).is_some_and(opaque_tool)
-                    || (map.contains_key("arguments") && map.get("name").and_then(Value::as_str).is_some_and(opaque_tool))
-                    || (map.contains_key("domain") && map.contains_key("name") && map.contains_key("value"))
+                if map
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| matches!(s, "image" | "audio" | "password"))
+                    || map
+                        .get("tool")
+                        .or_else(|| map.get("event"))
+                        .and_then(Value::as_str)
+                        .is_some_and(opaque_tool)
+                    || (map.contains_key("arguments")
+                        && map
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .is_some_and(opaque_tool))
+                    || (map.contains_key("domain")
+                        && map.contains_key("name")
+                        && map.contains_key("value"))
                 {
                     return Ok(());
                 }
-                let mime = map.get("mimeType").and_then(Value::as_str).map(str::to_owned);
+                let mime = map
+                    .get("mimeType")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
                 let encoded = map.get("encoding").is_some_and(|v| v == "base64")
                     || map.get("base64Encoded") == Some(&Value::Bool(true));
-                let structural_value = map.get("locator").and_then(Value::as_str).is_some_and(|s|
-                    matches!(s, "role" | "testid" | "first" | "last" | "nth"))
-                    || map.get("name").and_then(Value::as_str).is_some_and(|s| protected(&s.to_ascii_lowercase()));
-                let step = map.contains_key("arguments") || map.contains_key("steps")
-                    || map.get("action").and_then(Value::as_str).is_some_and(|a|
-                        matches!(a, "flow_save" | "replay" | "task_start"));
-                let sensitive = map.get("selector").and_then(Value::as_str).is_some_and(|s| {
-                    let selector = s.to_ascii_lowercase();
-                    ["password", "token", "secret"].iter().any(|word| selector.contains(*word))
-                });
+                let structural_value = map
+                    .get("locator")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| matches!(s, "role" | "testid" | "first" | "last" | "nth"))
+                    || map
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| protected(&s.to_ascii_lowercase()));
+                let step = map.contains_key("arguments")
+                    || map.contains_key("steps")
+                    || map
+                        .get("action")
+                        .and_then(Value::as_str)
+                        .is_some_and(|a| matches!(a, "flow_save" | "replay" | "task_start"));
+                let sensitive = map
+                    .get("selector")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| {
+                        let selector = s.to_ascii_lowercase();
+                        ["password", "token", "secret"]
+                            .iter()
+                            .any(|word| selector.contains(*word))
+                    });
                 for (field, child) in map {
                     let field = field.to_ascii_lowercase();
-                    if protected(&field) || (structural_value && field == "value")
+                    if protected(&field)
+                        || (structural_value && field == "value")
                         || (step && field == "name")
                         || (field == "state" && child.is_string())
                         || (sensitive && matches!(field.as_str(), "value" | "text"))
                     {
                         continue;
                     }
-                    if matches!(field.as_str(), "body" | "text" | "postdata" | "responsebody" | "requestbody")
-                        && (mime.is_some() || encoded) && child.is_string()
+                    if matches!(
+                        field.as_str(),
+                        "body" | "text" | "postdata" | "responsebody" | "requestbody"
+                    ) && (mime.is_some() || encoded)
+                        && child.is_string()
                     {
                         let raw = child.as_str().unwrap();
-                        let bytes = if encoded { STANDARD.decode(raw)? } else { raw.as_bytes().to_vec() };
-                        if let Some(updated) = self.nested_body(mime.as_deref().unwrap_or_default(), &bytes, reverse, depth + 1)? {
-                            *child = Value::String(if encoded { STANDARD.encode(updated) } else { String::from_utf8(updated)? });
+                        let bytes = if encoded {
+                            STANDARD.decode(raw)?
+                        } else {
+                            raw.as_bytes().to_vec()
+                        };
+                        if let Some(updated) = self.nested_body(
+                            mime.as_deref().unwrap_or_default(),
+                            &bytes,
+                            reverse,
+                            depth + 1,
+                        )? {
+                            *child = Value::String(if encoded {
+                                STANDARD.encode(updated)
+                            } else {
+                                String::from_utf8(updated)?
+                            });
                         }
                     } else {
                         self.visit(child, &field, reverse, depth + 1)?;
@@ -261,7 +402,8 @@ impl Rules {
         if depth > 128 {
             return Err("关键词替换数据嵌套过深".into());
         }
-        let (main, warning) = s.split_once("\n\nwarning: Chrome ")
+        let (main, warning) = s
+            .split_once("\n\nwarning: Chrome ")
             .map_or((s, ""), |(main, _)| (main, &s[main.len()..]));
         if main.trim_start().starts_with(['{', '[', '"']) {
             if let Ok(mut json) = serde_json::from_str::<Value>(main) {
@@ -310,12 +452,25 @@ impl Rules {
         self.nested_body(mime, bytes, reverse, 0)
     }
 
-    fn nested_body(&self, mime: &str, bytes: &[u8], reverse: bool, depth: usize) -> Result<Option<Vec<u8>>> {
+    fn nested_body(
+        &self,
+        mime: &str,
+        bytes: &[u8],
+        reverse: bool,
+        depth: usize,
+    ) -> Result<Option<Vec<u8>>> {
         if !self.active() || !mapping::structured_mime(mime) {
             return Ok(None);
         }
-        let Ok(s) = std::str::from_utf8(bytes) else { return Ok(None) };
-        let changed = if mime.split(';').next().unwrap_or_default().trim().eq_ignore_ascii_case("application/x-www-form-urlencoded")
+        let Ok(s) = std::str::from_utf8(bytes) else {
+            return Ok(None);
+        };
+        let changed = if mime
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .eq_ignore_ascii_case("application/x-www-form-urlencoded")
             || mapping::looks_form(s)
         {
             self.form(s, reverse, depth)?
@@ -332,7 +487,8 @@ impl Rules {
 // Reuse the validated document's layout. Only value strings may change, never
 // member names, number spelling, whitespace, or the order of object members.
 fn json_strings(raw: &str, value: &Value) -> Result<String> {
-    static TOKENS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""(?:[^"\\]|\\.)*"|[{}\[\],]"#).unwrap());
+    static TOKENS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#""(?:[^"\\]|\\.)*"|[{}\[\],]"#).unwrap());
     let mut parents: Vec<(&Value, usize)> = Vec::new();
     let mut current = value;
     let mut result = String::with_capacity(raw.len());
@@ -390,8 +546,14 @@ mod tests {
         assert!(!mapping::enabled(&c)?);
         let id = list(&c)?[0].id;
         update(&c, id, Some(false))?;
-        for (a, b) in [("", "X"), ("A", "A"), ("Cloud", "X"), ("X", "星云"),
-                        ("星云", "X"), ("X", "Cloud")] {
+        for (a, b) in [
+            ("", "X"),
+            ("A", "A"),
+            ("Cloud", "X"),
+            ("X", "星云"),
+            ("星云", "X"),
+            ("X", "Cloud"),
+        ] {
             assert!(save(&mut c, 0, a, b).is_err());
         }
         save(&mut c, id, "Cloud", "云端")?;
@@ -431,9 +593,18 @@ mod tests {
         });
         let mut view = raw.clone();
         rules.apply(&mut view, false)?;
-        assert_eq!(view["Cloud"], "星云专业版，星云! OpenAI Cloud AI AI_2 Cloudy cloud");
-        assert_eq!(view["text"], "- link \"星云\" [ref=e1] https://example.org/AI");
-        assert_eq!(view["nested"], r#"{ "Cloud": [1.00, "星云", {"token":"AI"}] }"#);
+        assert_eq!(
+            view["Cloud"],
+            "星云专业版，星云! OpenAI Cloud AI AI_2 Cloudy cloud"
+        );
+        assert_eq!(
+            view["text"],
+            "- link \"星云\" [ref=e1] https://example.org/AI"
+        );
+        assert_eq!(
+            view["nested"],
+            r#"{ "Cloud": [1.00, "星云", {"token":"AI"}] }"#
+        );
         for field in ["script", "password", "session", "url", "selector"] {
             assert_eq!(view[field], raw[field]);
         }

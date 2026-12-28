@@ -3,9 +3,9 @@ use rusqlite::TransactionBehavior;
 use std::{collections::HashSet, io::ErrorKind, net::TcpListener};
 use url::Url;
 mod transform;
-pub(super) use transform::{looks_form, mime_type, outbound, structured_mime};
 #[cfg(test)]
 use transform::body;
+pub(super) use transform::{looks_form, mime_type, outbound, structured_mime};
 
 // Keep one snapshot of both switches and the rules for the entire call.
 pub(super) struct Filters {
@@ -23,7 +23,10 @@ impl Filters {
 
     pub fn for_tool(c: &Connection, name: &str) -> Result<Self> {
         if keywords::opaque_tool(name) {
-            return Ok(Self { domains: enabled(c)?, words: Default::default() });
+            return Ok(Self {
+                domains: enabled(c)?,
+                words: Default::default(),
+            });
         }
         Self::load(c)
     }
@@ -47,13 +50,21 @@ impl Filters {
         self.words.apply(data, false)
     }
 
-    pub fn body(&self, c: &Connection, id: i64, meta: &Value, bytes: &[u8]) -> Result<Option<Vec<u8>>> {
+    pub fn body(
+        &self,
+        c: &Connection,
+        id: i64,
+        meta: &Value,
+        bytes: &[u8],
+    ) -> Result<Option<Vec<u8>>> {
         let mapped = if self.domains {
             transform::body(c, id, meta, bytes)?
         } else {
             None
         };
-        let changed = self.words.body(mime_type(meta), mapped.as_deref().unwrap_or(bytes), false)?;
+        let changed =
+            self.words
+                .body(mime_type(meta), mapped.as_deref().unwrap_or(bytes), false)?;
         Ok(changed.or(mapped))
     }
 }

@@ -727,7 +727,12 @@ pub fn gui() -> Result<()> {
     ui.on_save_rule(move || {
         let w = weak.unwrap();
         change_keywords(&w, |c| {
-            keywords::save(c, w.get_word_id(), w.get_word_source().as_str(), w.get_word_alias().as_str())
+            keywords::save(
+                c,
+                w.get_word_id(),
+                w.get_word_source().as_str(),
+                w.get_word_alias().as_str(),
+            )
         });
     });
     let weak = ui.as_weak();
