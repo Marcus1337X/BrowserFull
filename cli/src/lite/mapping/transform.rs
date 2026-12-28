@@ -84,7 +84,7 @@ impl Mapper<'_> {
             let real: String = self
                 .c
                 .query_row(
-                    "SELECT domain FROM virtual_domains WHERE env=? AND alias=?",
+                    "SELECT domain FROM virtual_domains WHERE env IN (0,?) AND alias=? ORDER BY env LIMIT 1",
                     params![self.id, name],
                     |r| r.get(0),
                 )
@@ -104,7 +104,7 @@ impl Mapper<'_> {
         if let Some(alias) = self
             .c
             .query_row(
-                "SELECT alias FROM virtual_domains WHERE env=? AND domain=?",
+                "SELECT alias FROM virtual_domains WHERE env IN (0,?) AND domain=? ORDER BY env LIMIT 1",
                 params![self.id, name],
                 |r| r.get::<_, String>(0),
             )
@@ -281,7 +281,7 @@ impl Mapper<'_> {
         Ok(self
             .c
             .prepare_cached(
-                "SELECT EXISTS(SELECT 1 FROM virtual_domains WHERE env=? AND domain=?)",
+                "SELECT EXISTS(SELECT 1 FROM virtual_domains WHERE env IN (0,?) AND domain=?)",
             )?
             .query_row(params![self.id, name], |r| r.get(0))?)
     }

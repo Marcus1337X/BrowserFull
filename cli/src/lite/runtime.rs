@@ -133,11 +133,10 @@ fn response(value: Value, error: bool) -> Value {
     json!({"content":[{"type":"text","text":value.to_string()}],"isError":error})
 }
 
-// A management response can include profiles with different mapping settings.
 // Never apply the selected profile's aliases to a sibling profile or to GUI state.
 fn mask_profile(c: &Connection, profile: &mut Value) -> Result<()> {
     if let Some(id) = profile["id"].as_i64() {
-        if mapping::enabled(c, id)? {
+        if mapping::enabled(c)? {
             if let Some(config) = profile.get_mut("config").and_then(Value::as_object_mut) {
                 config.remove("proxy");
             }
@@ -277,7 +276,7 @@ fn invoke_inner(
         let input = if a["action"] == "bodies" && a["url"].is_string() {
             let (env, _) = select(&tx, a)?.ok_or("环境不存在")?;
             query = a.clone();
-            if mapping::enabled(&tx, env)? {
+            if mapping::enabled(&tx)? {
                 mapping::inbound(&tx, env, &mut query)?;
             }
             &query
@@ -291,13 +290,13 @@ fn invoke_inner(
             Some("bodies" | "log" | "flows" | "flow_save" | "task_start")
         ) {
             let (env, _) = select(&tx, a)?.ok_or("环境不存在")?;
-            if mapping::enabled(&tx, env)? {
+            if mapping::enabled(&tx)? {
                 mapping::outbound(&tx, env, &mut data)?;
             }
         }
         id = data["id"].as_i64();
         if let Some(env) = id.or_else(|| a["id"].as_i64()) {
-            if mapping::enabled(&tx, env)? {
+            if mapping::enabled(&tx)? {
                 let mut args = a.clone();
                 if let Some(config) = args.get_mut("config").and_then(Value::as_object_mut) {
                     config.remove("proxy");
@@ -317,7 +316,7 @@ fn invoke_inner(
         };
         let (n, cfg) = select(&tx, &target)?.ok_or("环境不存在")?;
         id = Some(n);
-        let mapped = mapping::enabled(&tx, n)?;
+        let mapped = mapping::enabled(&tx)?;
         let mut p = params.clone();
         if mapped {
             mapping::inbound(&tx, n, &mut p["arguments"])?;
@@ -581,7 +580,7 @@ pub fn dispatch(p: &Value, call: impl Fn(&Value) -> std::result::Result<Value, S
                 json!({})
             };
             if let Some((id, _)) = select(&tx, &target)? {
-                if mapping::enabled(&tx, id)? {
+                if mapping::enabled(&tx)? {
                     mapping::outbound(&tx, id, &mut error)?;
                 }
             }

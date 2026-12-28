@@ -329,8 +329,11 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         print("Ready", width, height, scale)
         gap = max(8, min(26, (width - 788) / 4))
         first_tab = max(184, min(218, width * .2094)) + 45
-        click(first_tab + 3 * (90 + gap), TOP / 2)
-        command_y = TOP + bar + (height - TOP - 2 * bar) / 6 + 21.5
+        settings_x = first_tab + 3 * (90 + gap)
+        prior = os.environ.get("PREVIEW_SAMPLE") == "prior"
+        click(settings_x, TOP / 2)
+        sub_bar = 0 if prior else 44
+        command_y = TOP + sub_bar + bar + (height - TOP - sub_bar - 2 * bar) / 6 + 21.5
         previous = user.GetClipboardSequenceNumber()
         click(260, command_y)
         wait(lambda: user.GetClipboardSequenceNumber() != previous)
@@ -345,6 +348,33 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         assert servers["BrowserLite"] == {"command":str(exe),"args":["--mcp"]}
         assert user.GetClipboardSequenceNumber() == clipboard
         print("Copy and one-click setup use separate controls")
+        if not prior:
+            # The configuration page must work before the first environment exists.
+            click(152, TOP + 22)
+            click(mid, TOP + 68 + 167)
+            for key in "EXAMPLE":
+                assert user.PostMessageW(hwnd, 0x100, ord(key), 1)
+                assert user.PostMessageW(hwnd, 0x101, ord(key), 0xC0000001)
+                time.sleep(.08)
+            time.sleep(.5)
+            click(width - 106, TOP + 68 + 166)
+
+            def port_assigned():
+                with sqlite3.connect(db) as conn:
+                    assigned = conn.execute(
+                        "SELECT origin,port FROM virtual_origins JOIN virtual_entry USING(env,origin) "
+                        "WHERE env=0"
+                    ).fetchone()
+                    if assigned:
+                        assert assigned[0] == "https://example" and 52000 <= assigned[1] <= 60999, assigned
+                    return assigned
+
+            wait(port_assigned)
+            assert not envs()
+            click(64, TOP + 22)
+            previous = user.GetClipboardSequenceNumber()
+            click(260, command_y)
+            wait(lambda: user.GetClipboardSequenceNumber() != previous)
         click(first_tab, TOP / 2)
         click(90, height - bar * 1.5)
         assert Fixture.collecting.wait(40), "Browser never reached exit detection"
@@ -371,42 +401,15 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         print("Empty start and create passed")
         click(80, row, True)
         click(122, row + 22)
-        with sqlite3.connect(db) as conn:
-            has_mapping = conn.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='virtual_origins'"
-            ).fetchone()
-        if os.environ.get("PREVIEW_SAMPLE") != "prior" or has_mapping:
-            assert has_mapping, "Missing virtual origin schema"
-            click(mid + 176, height/2 - 45)
-            click(mid, height/2 + 5)
-            for key in "EXAMPLE":
-                assert user.PostMessageW(hwnd, 0x100, ord(key), 1)
-                assert user.PostMessageW(hwnd, 0x101, ord(key), 0xC0000001)
-                # Wait for Slint to process the key pair before typing the next character.
-                time.sleep(.08)
-            time.sleep(.5)
-            click(mid + 150, height/2 + 105)
-
-            def port_assigned():
-                with sqlite3.connect(db) as conn:
-                    assigned = conn.execute(
-                        "SELECT origin,port FROM virtual_origins JOIN virtual_entry USING(env,origin) "
-                        "WHERE env=?",
-                        (ident,),
-                    ).fetchone()
-                    if assigned:
-                        assert assigned[0] == "https://example" and 52000 <= assigned[1] <= 60999, assigned
-                    return assigned
-
-            wait(port_assigned)
-            time.sleep(.5)
-            if os.environ.get("PREVIEW_SAMPLE") != "prior":
-                click(mid - 130, height/2 + 105)
-            click(mid + 165, height/2 + 194)
+        if prior:
+            with sqlite3.connect(db) as conn:
+                tall_editor = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='virtual_origins'"
+                ).fetchone()
         else:
-            # Optional comparison build predating the taller mapping form.
-            click(mid + 176, height/2 + 25)
-            click(mid + 165, height/2 + 119)
+            tall_editor = False
+        click(mid + 176, height/2 + (-45 if tall_editor else 25))
+        click(mid + 165, height/2 + (194 if tall_editor else 119))
         wait(lambda: envs()[0][1]["seed"] != env["seed"])
         assert envs()[0][0] == ident
         with sqlite3.connect(db) as conn:
@@ -414,13 +417,21 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
                 "SELECT tool,json_extract(args,'$.action') FROM log WHERE id=?", (ident,)
             ).fetchall() == [("browserlite", "edit")]
         print("Right-click edit, seed refresh and stable ID passed")
+        if not prior:
+            # Reopen settings after creating the environment and enable it globally.
+            click(settings_x, TOP / 2)
+            click(152, TOP + 22)
+            previous = user.GetClipboardSequenceNumber()
+            click(width - 106, TOP + 68 + 218)
+            wait(lambda: user.GetClipboardSequenceNumber() != previous)
+            click(67, TOP + 68 + 98)
+            click(first_tab, TOP / 2)
         with subprocess.Popen([exe, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               encoding="utf8") as mcp:
             if os.environ.get("PREVIEW_SAMPLE") != "prior":
                 with sqlite3.connect(db) as conn:
                     port, = conn.execute(
-                        "SELECT port FROM virtual_origins JOIN virtual_enabled USING(env) WHERE env=?",
-                        (ident,),
+                        "SELECT port FROM virtual_origins JOIN virtual_enabled USING(env) WHERE env=0"
                     ).fetchone()
                     conn.execute(
                         "INSERT INTO events(env,event,url,details) VALUES(?,?,?,?)",
@@ -519,16 +530,17 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             assert not call("list").get("isError")
             print("Cancel and confirm stop preserve the environment and MCP connection")
             if os.environ.get("PREVIEW_SAMPLE") != "prior":
-                click(80, row, True)
-                click(122, row + 22)
-                click(mid - 130, height/2 + 105)
-                click(mid + 165, height/2 + 194)
+                click(settings_x, TOP / 2)
+                click(152, TOP + 22)
+                click(67, TOP + 68 + 98)
+                click(first_tab, TOP / 2)
 
                 def mapping_off():
                     with sqlite3.connect(db) as conn:
                         return not conn.execute("SELECT 1 FROM virtual_enabled").fetchone()
 
                 wait(mapping_off)
+                assert port_assigned()[1] == port
             # The same row now starts the profile without a confirmation.
             def gui_running():
                 with sqlite3.connect(db) as conn:
@@ -579,6 +591,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         click(122, row + 134)
         click(mid + 65, height/2 + 41)
         wait(lambda: not envs())
+        if not prior:
+            assert port_assigned()[1] == port
         print("Confirm removal and empty list passed")
 
         def caption_button(from_right):

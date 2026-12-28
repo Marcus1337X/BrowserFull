@@ -50,6 +50,7 @@ fn db(dir: &Path) -> Result<Connection> {
     )?;
     c.execute_batch(events::SCHEMA)?;
     c.execute_batch(mapping::SCHEMA)?;
+    mapping::migrate(&c)?;
     Ok(c)
 }
 
@@ -315,7 +316,6 @@ fn manage(
                 "virtual_origins",
                 "virtual_domains",
                 "virtual_entry",
-                "virtual_enabled",
                 "exit_info",
                 "flows",
                 "tasks",

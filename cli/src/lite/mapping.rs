@@ -22,13 +22,38 @@ CREATE TABLE IF NOT EXISTS virtual_entry(
     env INTEGER PRIMARY KEY, origin TEXT NOT NULL, suffix TEXT NOT NULL
 );";
 
+// Environment IDs are six digits. Scope 0 holds the switch and manually
+// assigned entries. Discovered origins and old references stay profile-local.
+pub(super) fn migrate(c: &Connection) -> Result<()> {
+    if !c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM virtual_enabled WHERE env<>0)
+         OR (NOT EXISTS(SELECT 1 FROM virtual_entry WHERE env=0)
+             AND EXISTS(SELECT 1 FROM virtual_entry WHERE env<>0))",
+        [],
+        |r| r.get::<_, bool>(0),
+    )? {
+        return Ok(());
+    }
+    let tx = rusqlite::Transaction::new_unchecked(c, TransactionBehavior::Immediate)?;
+    tx.execute_batch(
+        "INSERT OR IGNORE INTO virtual_entry(env,origin,suffix)
+         SELECT 0,e.origin,e.suffix FROM virtual_entry e JOIN env p ON p.id=e.env
+         LEFT JOIN virtual_enabled v ON v.env=e.env
+         ORDER BY v.env IS NOT NULL DESC,p.selected DESC,e.env LIMIT 1;
+         INSERT OR IGNORE INTO virtual_origins(env,origin,port)
+         SELECT 0,e.origin,m.port FROM virtual_entry e JOIN virtual_origins m USING(env,origin)
+         JOIN env p ON p.id=e.env LEFT JOIN virtual_enabled v ON v.env=e.env
+         ORDER BY v.env IS NOT NULL DESC,p.selected DESC,e.env;
+         INSERT OR IGNORE INTO virtual_enabled SELECT 0 WHERE EXISTS(SELECT 1 FROM virtual_enabled);
+         DELETE FROM virtual_enabled WHERE env<>0;",
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 pub(super) fn inherit(c: &Connection, source: i64, target: i64) -> Result<()> {
     c.execute(
         "INSERT INTO virtual_domains SELECT ?,domain,alias FROM virtual_domains WHERE env=?",
-        params![target, source],
-    )?;
-    c.execute(
-        "INSERT INTO virtual_enabled SELECT ? FROM virtual_enabled WHERE env=?",
         params![target, source],
     )?;
     c.execute(
@@ -36,26 +61,22 @@ pub(super) fn inherit(c: &Connection, source: i64, target: i64) -> Result<()> {
          SELECT ?,origin,port FROM virtual_origins WHERE env=?",
         params![target, source],
     )?;
-    c.execute(
-        "INSERT INTO virtual_entry SELECT ?,origin,suffix FROM virtual_entry WHERE env=?",
-        params![target, source],
-    )?;
     Ok(())
 }
 
-pub(super) fn enabled(c: &Connection, id: i64) -> Result<bool> {
+pub(super) fn enabled(c: &Connection) -> Result<bool> {
     Ok(c.query_row(
-        "SELECT EXISTS(SELECT 1 FROM virtual_enabled WHERE env=?)",
-        [id],
+        "SELECT EXISTS(SELECT 1 FROM virtual_enabled WHERE env=0)",
+        [],
         |r| r.get(0),
     )?)
 }
 
-pub(super) fn set_enabled(c: &Connection, id: i64, on: bool) -> Result<()> {
+pub(super) fn set_enabled(c: &Connection, on: bool) -> Result<()> {
     if on {
-        c.execute("INSERT OR IGNORE INTO virtual_enabled VALUES(?)", [id])?;
+        c.execute("INSERT OR IGNORE INTO virtual_enabled VALUES(0)", [])?;
     } else {
-        c.execute("DELETE FROM virtual_enabled WHERE env=?", [id])?;
+        c.execute("DELETE FROM virtual_enabled WHERE env=0", [])?;
     }
     Ok(())
 }
@@ -100,7 +121,7 @@ fn choose_port(used: &HashSet<u16>, start: u16) -> Result<u16> {
 fn allocate(c: &Connection, id: i64, origin: &str) -> Result<u16> {
     if let Some(port) = c
         .query_row(
-            "SELECT port FROM virtual_origins WHERE env=? AND origin=?",
+            "SELECT port FROM virtual_origins WHERE env IN (0,?) AND origin=? ORDER BY env LIMIT 1",
             params![id, origin],
             |r| r.get(0),
         )
@@ -134,7 +155,7 @@ fn preview(origin: &str, port: u16, suffix: &str) -> String {
     format!("{scheme}://127.0.0.1:{port}{suffix}")
 }
 
-// Lookup is scoped to the selected environment, even for copied profiles.
+// Only configured entries are shared. Other profiles' discovered ports are not valid.
 fn restore(c: &Connection, id: i64, raw: &str) -> Result<Option<String>> {
     if !raw.contains("127.0.0.1") {
         return Ok(None);
@@ -161,7 +182,7 @@ fn restore(c: &Connection, id: i64, raw: &str) -> Result<Option<String>> {
 fn resolve_port(c: &Connection, id: i64, port: u16) -> Result<String> {
     let origin: String = c
         .query_row(
-            "SELECT origin FROM virtual_origins WHERE env=? AND port=?",
+            "SELECT origin FROM virtual_origins WHERE env IN (0,?) AND port=? ORDER BY env LIMIT 1",
             params![id, port],
             |r| r.get(0),
         )
@@ -284,7 +305,7 @@ fn with_active_mapping(
     (|| -> Result<()> {
         let mut c = db(&root())?;
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if enabled(&tx, id)? {
+        if enabled(&tx)? {
             f(&tx, id)?;
         }
         tx.commit()?;
@@ -293,25 +314,24 @@ fn with_active_mapping(
     .map_err(|e| e.to_string())
 }
 
-pub(super) fn assign(c: &mut Connection, id: i64, input: &str) -> Result<String> {
+pub(super) fn assign(c: &mut Connection, input: &str) -> Result<String> {
     let (origin, suffix) = parse(input)?;
     let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    select(&tx, &json!({"id":id}))?.ok_or("环境不存在")?;
-    let alias = transform::entry_url(&tx, id, &format!("{origin}{suffix}"))?;
+    let alias = transform::entry_url(&tx, 0, &format!("{origin}{suffix}"))?;
     tx.execute(
-        "INSERT OR REPLACE INTO virtual_entry(env,origin,suffix) VALUES(?,?,?)",
-        params![id, origin, suffix],
+        "INSERT OR REPLACE INTO virtual_entry(env,origin,suffix) VALUES(0,?,?)",
+        params![origin, suffix],
     )?;
     tx.commit()?;
     Ok(alias)
 }
 
-pub(super) fn entry(c: &Connection, id: i64) -> Result<(String, String)> {
+pub(super) fn entry(c: &Connection) -> Result<(String, String)> {
     let row = c
         .query_row(
             "SELECT e.origin,e.suffix,m.port FROM virtual_entry e
-         LEFT JOIN virtual_origins m USING(env,origin) WHERE e.env=?",
-            [id],
+         LEFT JOIN virtual_origins m USING(env,origin) WHERE e.env=0",
+            [],
             |r| {
                 let origin: String = r.get(0)?;
                 let suffix: String = r.get(1)?;
@@ -323,10 +343,10 @@ pub(super) fn entry(c: &Connection, id: i64) -> Result<(String, String)> {
         )
         .optional()?;
     if let Some((target, alias)) = row {
-        if restore(c, id, &alias)?.as_ref() != Some(&target) {
+        if restore(c, 0, &alias)?.as_ref() != Some(&target) {
             return Err("入口映射数据无效".into());
         }
-        let mapped = transform::entry_url(c, id, &target)?;
+        let mapped = transform::entry_url(c, 0, &target)?;
         return Ok((target, mapped));
     }
     Ok(Default::default())
@@ -344,9 +364,9 @@ mod tests {
         register(&c, &json!({}), Some(id))?;
         let host = "www.example.com";
         let url="https://www.example.com/a%2Fb?to=https%3A%2F%2Flogin.example.com%2Fnext%3Fx%3D1&v=a+b#www.example.com";
-        let alias = assign(&mut c, id, url)?;
+        let alias = assign(&mut c, url)?;
         assert!(!alias.contains("example.com"), "{alias}");
-        assert_eq!(entry(&c, id)?, (url.to_owned(), alias.clone()));
+        assert_eq!(entry(&c)?, (url.to_owned(), alias.clone()));
         let data = json!({
             (host):"api.intranet","path":url,"file":host,"type":host,"event":host,"method":host,
             "version":host,"requestId":host,"location":host,"body":host,
@@ -383,7 +403,7 @@ mod tests {
         assert!(inbound(&c, id, &mut navigation).is_err());
         for internal in ["web01", "service.zone.privatecluster"] {
             let target = format!("http://{internal}:8080/");
-            assign(&mut c, id, &target)?;
+            assign(&mut c, &target)?;
             let mut plain = json!({"server":internal});
             outbound(&c, id, &mut plain)?;
             assert!(plain["server"].as_str().unwrap().ends_with(".invalid"));
@@ -469,19 +489,18 @@ mod tests {
     }
 
     #[test]
-    fn aliases_are_scoped_reversible_and_not_trusted_as_localhost() {
+    fn global_entries_are_reversible_and_not_trusted_as_localhost() {
         let dir = tempfile::tempdir().unwrap();
         let mut c = db(dir.path()).unwrap();
         register(&c, &json!({}), Some(111111)).unwrap();
         register(&c, &json!({}), Some(222222)).unwrap();
         let url = "https://example.org:8443/a%2Fb?q=%23#part";
-        let alias = assign(&mut c, 111111, url).unwrap();
-        assert!(!enabled(&c, 111111).unwrap());
-        set_enabled(&c, 111111, true).unwrap();
-        assert!(enabled(&c, 111111).unwrap());
-        assert!(!enabled(&c, 222222).unwrap());
+        let alias = assign(&mut c, url).unwrap();
+        assert!(!enabled(&c).unwrap());
+        set_enabled(&c, true).unwrap();
+        assert!(enabled(&c).unwrap());
         assert_eq!(restore(&c, 111111, &alias).unwrap().as_deref(), Some(url));
-        assert!(restore(&c, 222222, &alias).is_err());
+        assert_eq!(restore(&c, 222222, &alias).unwrap().as_deref(), Some(url));
         assert!(restore(&c, 111111, &alias.replace("http:", "ws:")).is_err());
         assert!(restore(&c, 111111, "http://127.0.0.1:3000")
             .unwrap()
@@ -542,6 +561,39 @@ mod tests {
     }
 
     #[test]
+    fn upgrade_shares_configured_entries_and_preserves_local_references() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let c = db(dir.path())?;
+        register(&c, &json!({}), Some(111111))?;
+        register(&c, &json!({}), Some(222222))?;
+        c.execute_batch(
+            "INSERT INTO virtual_enabled VALUES(222222);
+             INSERT INTO virtual_entry VALUES(111111,'https://example.test','/a'),
+                                             (222222,'https://example.test','/b');
+             INSERT INTO virtual_origins VALUES(111111,'https://example.test',52101),
+                                               (222222,'https://example.test',52102),
+                                               (111111,'https://private.test',52103);",
+        )?;
+        drop(c);
+        let c = db(dir.path())?;
+        assert!(enabled(&c)?);
+        assert_eq!(entry(&c)?.1, "http://127.0.0.1:52102/b");
+        register(&c, &json!({}), Some(333333))?;
+        for id in [111111, 222222, 333333] {
+            let mut data = json!({"url":"https://example.test/b"});
+            outbound(&c, id, &mut data)?;
+            assert_eq!(data["url"], "http://127.0.0.1:52102/b");
+            inbound(&c, id, &mut data)?;
+            assert_eq!(data["url"], "https://example.test/b");
+        }
+        assert_eq!(resolve_port(&c, 111111, 52101)?, "https://example.test");
+        assert!(resolve_port(&c, 222222, 52103).is_err());
+        set_enabled(&c, false)?;
+        assert!(!enabled(&db(dir.path())?)?);
+        Ok(())
+    }
+
+    #[test]
     fn concurrent_assignment_survives_reopen_copy_and_delete() {
         let dir = tempfile::tempdir().unwrap();
         let mut c = db(dir.path()).unwrap();
@@ -551,7 +603,7 @@ mod tests {
         let assign_same = || {
             gate.wait();
             let mut conn = db(dir.path()).unwrap();
-            assign(&mut conn, 111111, "example.org/path").unwrap()
+            assign(&mut conn, "example.org/path").unwrap()
         };
         let values = std::thread::scope(|scope| {
             let workers: Vec<_> = (0..4).map(|_| scope.spawn(assign_same)).collect();
@@ -561,10 +613,9 @@ mod tests {
                 .collect::<Vec<_>>()
         });
         assert!(values.iter().all(|v| v == &values[0]));
-        assert_eq!(entry(&c, 111111).unwrap().1, values[0]);
-        assert_eq!(entry(&c, 222222).unwrap(), Default::default());
+        assert_eq!(entry(&c).unwrap().1, values[0]);
         inherit(&c, 111111, 222222).unwrap();
-        let other = assign(&mut c, 222222, "http://example.org/path").unwrap();
+        let other = assign(&mut c, "http://example.org/path").unwrap();
         assert_ne!(other, values[0]);
         manage(
             &c,
@@ -573,12 +624,11 @@ mod tests {
             None,
         )
         .unwrap();
-        assert!(assign(&mut c, 111111, "example.org").is_err());
-        assert_eq!(entry(&c, 111111).unwrap(), Default::default());
-        assert_eq!(entry(&c, 222222).unwrap().1, other);
+        assert_eq!(entry(&c).unwrap().1, other);
         assert_eq!(
-            assign(&mut c, 222222, "example.org/path").unwrap(),
-            values[0]
+            restore(&c, 222222, &other).unwrap().as_deref(),
+            Some("http://example.org/path")
         );
+        assert_eq!(assign(&mut c, "example.org/path").unwrap(), values[0]);
     }
 }

@@ -234,12 +234,6 @@ fn editor(ui: &Monitor, dialog: i32, index: i32) -> Result<[u8; 32]> {
     let (id, cfg) = select(&c, &json!({"id":item.key.as_str()}))?.ok_or("环境不存在")?;
     ui.set_name(cfg["name"].as_str().unwrap_or("未命名").into());
     ui.set_seed(string(&cfg["seed"]).into());
-    if dialog == 1 {
-        let (target, preview) = mapping::entry(&c, id)?;
-        ui.set_mapping_enabled(mapping::enabled(&c, id)?);
-        ui.set_mapping_target(target.into());
-        ui.set_mapping_preview(preview.into());
-    }
     if dialog == 2 {
         if let Some(p) = cfg["proxy"].as_str() {
             match proxy::Address::parse(p) {
@@ -302,11 +296,7 @@ fn request(ui: &Monitor) -> Result<Value> {
         4 => "delete",
         _ => return Err("操作无效".into()),
     };
-    let mut req = json!({"id":id,"action":action,"config":cfg});
-    if ui.get_dialog() == 1 {
-        req["mappingEnabled"] = json!(ui.get_mapping_enabled());
-    }
-    Ok(req)
+    Ok(json!({"id":id,"action":action,"config":cfg}))
 }
 fn store(mut a: Value, expected: [u8; 32]) -> Result<()> {
     let id = a["id"].as_i64().ok_or("编号无效")?;
@@ -353,9 +343,6 @@ fn store(mut a: Value, expected: [u8; 32]) -> Result<()> {
         }
     }
     manage(&tx, &root(), &a, verified.as_ref())?;
-    if let Some(on) = a["mappingEnabled"].as_bool() {
-        mapping::set_enabled(&tx, id, on)?;
-    }
     if a["action"] != "delete" {
         log_gui(&tx, id, &a)?;
     }
@@ -674,24 +661,55 @@ pub fn gui() -> Result<()> {
         Create,
         Start(i64),
         Select(i64),
-        Assign(i64, String),
+        Assign(String),
         Save(Value, [u8; 32]),
     }
     let (tx, rx) = mpsc::channel();
+    let weak = ui.as_weak();
+    ui.on_load_mapping(move || {
+        let w = weak.unwrap();
+        let load = || -> Result<()> {
+            let c = db(&root())?;
+            w.set_mapping_enabled(mapping::enabled(&c)?);
+            let (target, preview) = mapping::entry(&c)?;
+            w.set_mapping_target(target.into());
+            w.set_mapping_preview(preview.into());
+            Ok(())
+        };
+        if let Err(e) = load() {
+            toast(&w, &e.to_string());
+            w.set_toast_error(true);
+        }
+    });
+    let weak = ui.as_weak();
+    ui.on_toggle_mapping(move |on| {
+        let w = weak.unwrap();
+        match db(&root()).and_then(|c| mapping::set_enabled(&c, on)) {
+            Ok(()) => toast(
+                &w,
+                if on {
+                    "所有环境已启用域名脱敏"
+                } else {
+                    "所有环境已关闭域名脱敏"
+                },
+            ),
+            Err(e) => {
+                w.set_mapping_enabled(!on);
+                toast(&w, &e.to_string());
+                w.set_toast_error(true);
+            }
+        }
+    });
     let assign = tx.clone();
     let weak = ui.as_weak();
     ui.on_assign_port(move || {
         let w = weak.unwrap();
-        let Ok(id) = w.get_target().parse() else {
-            return;
-        };
         if !w.get_saving()
             && assign
-                .send(Task::Assign(id, w.get_mapping_target().to_string()))
+                .send(Task::Assign(w.get_mapping_target().to_string()))
                 .is_ok()
         {
             w.set_saving(true);
-            w.set_notice("正在分配端口…".into());
         }
     });
     let create = tx.clone();
@@ -764,7 +782,7 @@ pub fn gui() -> Result<()> {
             let mut saved = false;
             let writing = matches!(
                 &task,
-                Some(Task::Create | Task::Start(_) | Task::Save(_, _) | Task::Assign(_, _))
+                Some(Task::Create | Task::Start(_) | Task::Save(_, _) | Task::Assign(_))
             );
             let result = (|| -> Result<Value> {
                 if !prepared {
@@ -779,9 +797,9 @@ pub fn gui() -> Result<()> {
                 }
                 match task.take() {
                     Some(Task::Select(id)) => selected = id,
-                    Some(Task::Assign(id, target)) => {
-                        let preview = mapping::assign(&mut db(&root())?, id, &target)?;
-                        return Ok(json!({"mappingPreview":preview,"id":id}));
+                    Some(Task::Assign(target)) => {
+                        let preview = mapping::assign(&mut db(&root())?, &target)?;
+                        return Ok(json!({"mappingPreview":preview}));
                     }
                     Some(Task::Start(id)) => {
                         runtime::start_gui(&mut db(&root())?, id)?;
@@ -888,11 +906,8 @@ pub fn gui() -> Result<()> {
             };
             if let Some(preview) = s["mappingPreview"].as_str() {
                 w.set_saving(false);
-                let target = w.get_target().parse::<i64>().ok();
-                if w.get_dialog() == 1 && target == s["id"].as_i64() {
-                    w.set_mapping_preview(preview.into());
-                    w.set_notice("端口已保存，取消编辑不会撤销分配。".into());
-                }
+                w.set_mapping_preview(preview.into());
+                toast(&w, "已保存全局虚拟入口");
                 return;
             }
             let old = w

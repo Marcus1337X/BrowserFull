@@ -182,8 +182,8 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
                 "SELECT name FROM sqlite_master WHERE type='table'")}
             assert {"virtual_origins", "virtual_enabled"} <= tables, tables
             conn.execute("INSERT INTO virtual_origins(env,origin,port) VALUES(?,?,?)",
-                         (int(session), first_origin, virtual_port))
-            conn.execute("INSERT INTO virtual_enabled(env) VALUES(?)", (int(session),))
+                         (0, first_origin, virtual_port))
+            conn.execute("INSERT INTO virtual_enabled(env) VALUES(0)")
 
         # Managed persistent profiles reject Chromium launch-time containment.
         # Exercise per-call denials separately before they reach the browser.
@@ -248,7 +248,7 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
                 (int(session),),
             ).fetchone()
             used_ports = {row[0] for row in conn.execute(
-                "SELECT port FROM virtual_origins WHERE env=?", (int(session),))}
+                "SELECT port FROM virtual_origins")}
         second_alias = f"http://127.0.0.1:{second_row[0]}/next"
         unknown_port = free_virtual_port(used_ports)
         opened_next = call("agent_browser_open", session=session, url=second_alias)
@@ -405,7 +405,18 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         assert hashlib.sha256(exported.encode()).hexdigest() == body["sha256"] == body_export["sha256"]
 
         print("virtual URL restoration, redirect, new-origin allocation, allowlist, Cookie, HAR, event and body export passed")
-        call("agent_browser_close", session=session)
-        call("browserlite", action="clear_records", id=int(session))
+        assert not call("agent_browser_close", session=session).get("isError")
+        assert not call("browserlite", action="clear_records", id=int(session)).get("isError")
+        # A newly created (not copied) environment must accept the same global
+        # entry but cannot resolve another environment's discovered port.
+        session = str(json_text(call("browserlite", action="create"))["id"])
+        private = call("agent_browser_open", session=session, url=second_alias)
+        assert private.get("isError") and "虚拟入口不存在" in str(private), private
+        before = len(observed)
+        opened = call("agent_browser_open", session=session, url=alias)
+        assert not opened.get("isError"), opened
+        assert any(path == "/final" for path, _, _ in observed[before:])
+        assert not call("agent_browser_close", session=session).get("isError")
+        print("Existing and new environments share the configured entry; discovered ports stay isolated")
         mcp.stdin.close()
         mcp.wait(timeout=12)

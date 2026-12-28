@@ -95,8 +95,8 @@ def check_socks(exit_port):
         db = exe.parent / "data" / "browser.db"
         with sqlite3.connect(db) as conn:
             ident, = conn.execute("SELECT id FROM env WHERE selected=1").fetchone()
-            conn.execute("INSERT INTO virtual_origins VALUES(?,?,?)", (ident, "http://relay-proof.test", 52111))
-            conn.execute("INSERT INTO virtual_enabled VALUES(?)", (ident,))
+            conn.execute("INSERT INTO virtual_origins VALUES(?,?,?)", (0, "http://relay-proof.test", 52111))
+            conn.execute("INSERT INTO virtual_enabled VALUES(0)")
         alias = "http://127.0.0.1:52111/"
         calls = [
             ("browserlite", dict(action="proxy_test", config={"proxy": endpoint.replace("p%40ss", "wrong")})),
@@ -131,7 +131,7 @@ def check_socks(exit_port):
                     (ident,),
                 ).fetchone()
                 assert alias in args and alias in result and "relay-proof.test" not in result
-                conn.execute("DELETE FROM virtual_enabled WHERE env=?", (ident,))
+                conn.execute("DELETE FROM virtual_enabled WHERE env=0")
             print("Virtual URL navigation, output, log, domain allowlist and invalid alias checks passed")
             def edited_profile(i):
                 result = json.loads(responses[i]["result"]["content"][0]["text"])

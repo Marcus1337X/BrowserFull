@@ -228,7 +228,7 @@ pub fn query(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
     )?;
     let mut meta: Value = serde_json::from_str(&meta)?;
     let file = dir.join("bodies").join(file);
-    let mapped = mapping::enabled(c, id)?;
+    let mapped = mapping::enabled(c)?;
     let body = mapped_body(c, id, &file, &meta, mapped, complete)?;
     let total = if let Some(body) = &body {
         body.len() as u64
@@ -860,8 +860,8 @@ mod mapping_tests {
         let root = tempfile::tempdir()?;
         let mut c = db(root.path())?;
         register(&c, &json!({"name":"test"}), Some(123456))?;
-        let alias = mapping::assign(&mut c, 123456, "https://example.test")?;
-        mapping::set_enabled(&c, 123456, true)?;
+        let alias = mapping::assign(&mut c, "https://example.test")?;
+        mapping::set_enabled(&c, true)?;
 
         let dir = root.path().join("bodies");
         fs::create_dir(&dir)?;

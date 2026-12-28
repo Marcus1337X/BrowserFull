@@ -178,7 +178,7 @@ export component Monitor inherits Window {
     in-out property <string> toast;
     in-out property <bool> toast-error;
     in property <bool> mcp-creating;
-    private property <bool> creating: ((saving || mcp-creating) && dialog == 0) || dialog == 6;
+    private property <bool> creating: ((saving || mcp-creating) && dialog == 0 && page != 3) || dialog == 6;
     in-out property <string> notice;
     in-out property <int> dialog;
     in-out property <string> target;
@@ -187,6 +187,9 @@ export component Monitor inherits Window {
     in-out property <string> mapping-target;
     in-out property <bool> mapping-enabled;
     in-out property <string> mapping-preview;
+    private property <int> settings-tab: 0;
+    callback load-mapping();
+    callback toggle-mapping(bool);
     callback assign-port();
     in-out property <int> protocol;
     in-out property <string> host;
@@ -251,20 +254,21 @@ export component Monitor inherits Window {
                 x: root.side; width: parent.width - self.x - 3 * root.caption-button;
                 y: 0; height: parent.height; alignment: start;
                 spacing: clamp((root.width - 788px) / 4, 8px, 26px);
-                for tab[i] in ["环境","画面","日志","连接"]: Rectangle {
+                for tab[i] in ["环境","画面","日志","设置"]: Rectangle {
                     width: 90px;
                     HorizontalLayout {
                         spacing: 8px; alignment: center;
                         Icon {
                             width: 16px;
                             source: i == root.page
-                                ? (i == 0 ? @image-url("art/grid-active.svg") : i == 1 ? @image-url("art/screen-active.svg") : i == 2 ? @image-url("art/history-active.svg") : @image-url("art/plug-active.svg"))
-                                : (i == 0 ? @image-url("art/grid.svg") : i == 1 ? @image-url("art/screen.svg") : i == 2 ? @image-url("art/history.svg") : @image-url("art/plug.svg"));
+                                ? (i == 0 ? @image-url("art/grid-active.svg") : i == 1 ? @image-url("art/screen-active.svg") : i == 2 ? @image-url("art/history-active.svg") : @image-url("art/settings-active.svg"))
+                                : (i == 0 ? @image-url("art/grid.svg") : i == 1 ? @image-url("art/screen.svg") : i == 2 ? @image-url("art/history.svg") : @image-url("art/settings.svg"));
                         }
                         Label { text: tab; font-size: 14px; font-weight: i == root.page ? 700 : 400; color: i == root.page ? #000000 : nav.has-hover ? #20232a : #676c75; }
                     }
                     nav := TouchArea { mouse-cursor: pointer; clicked => {
                         if i == 3 || (i == 0 && root.page == 0) {root.choose(-1);}
+                        if i == 3 && root.page != 3 { root.settings-tab = 0; }
                         root.page = i;
                     } }
                 }
@@ -406,7 +410,58 @@ export component Monitor inherits Window {
         }
         if root.page == 3: Rectangle {
             y: root.top; height: root.height - root.top - root.bar;
-            VerticalLayout {
+            Rectangle {
+                height: 44px; y: 0; background: #fafafc;
+                Rule { y: parent.height - 1px; }
+                HorizontalLayout {
+                    padding-left: 24px; spacing: 8px; alignment: start;
+                    for item[i] in ["连接", "配置"]: Rectangle {
+                        width: 80px;
+                        Label { text: item; horizontal-alignment: center; font-size: 15px;
+                            font-weight: root.settings-tab == i ? 600 : 400;
+                            color: root.settings-tab == i ? #0965b8 : sub.has-hover ? #20232a : #676c75; }
+                        if root.settings-tab == i: Rectangle {
+                            width: 36px; height: 3px; y: parent.height - self.height;
+                            background: #087af2; border-radius: 2px;
+                        }
+                        sub := TouchArea { mouse-cursor: pointer; clicked => {
+                            if i != root.settings-tab {
+                                root.settings-tab = i;
+                                if i == 1 { root.load-mapping(); }
+                            }
+                        } }
+                    }
+                }
+            }
+            if root.settings-tab == 1: Rectangle {
+                x: 32px; y: 68px; width: parent.width - 64px; height: 288px;
+                background: #ffffff; border-color: #dcdde2; border-width: 1px; border-radius: 12px;
+                Label { x: 24px; y: 18px; height: 28px; text: "域名脱敏"; font-size: 19px; font-weight: 600; }
+                Label { x: 24px; y: 50px; height: 24px; text: "开关和虚拟入口对所有已有和新建环境生效。"; color: #636366; font-size: 14px; }
+                CheckBox {
+                    x: 24px; y: 82px; height: 32px; text: "启用 URL 映射";
+                    checked <=> root.mapping-enabled; enabled: !root.saving;
+                    toggled() => { root.toggle-mapping(self.checked); }
+                }
+                Rule { x: 24px; y: 128px; width: parent.width - 48px; }
+                Field { x: 24px; y: 142px; width: parent.width - 162px;
+                    caption: "目标域名"; hint: "域名或完整 URL，默认 HTTPS";
+                    value <=> root.mapping-target; locked: root.saving;
+                    typed(s) => { root.mapping-preview = ""; }
+                }
+                Button { x: parent.width - 124px; y: 150px; width: 100px; primary: true;
+                    caption: root.saving ? "分配中…" : "分配端口";
+                    disabled: root.saving || root.mapping-target == ""; fire => { root.assign-port(); }
+                }
+                Field { x: 24px; y: 194px; width: parent.width - 162px;
+                    caption: "虚拟入口"; hint: "分配端口后自动生成"; locked: true; value <=> root.mapping-preview; }
+                Button { x: parent.width - 124px; y: 202px; width: 100px; caption: "复制入口";
+                    disabled: root.mapping-preview == ""; fire => { root.copy(root.mapping-preview, "虚拟入口"); } }
+                Label { x: 24px; y: 248px; height: 24px; font-size: 13px; color: #636366;
+                    text: "分配后自动保存。关闭映射会保留已分配的入口。"; }
+            }
+            if root.settings-tab == 0: VerticalLayout {
+                y: 44px; height: parent.height - 44px;
                 Rectangle {
                     height: root.bar; background: #f1f1f1;
                     HorizontalLayout {
@@ -555,7 +610,7 @@ export component Monitor inherits Window {
         }
         if root.dialog >= 1 && root.dialog <= 4: Rectangle {
             width: root.dialog >= 3 ? 308px : 456px;
-            height: root.dialog >= 3 ? 156px : 462px;
+            height: root.dialog >= 3 ? 156px : root.dialog == 1 ? 312px : 462px;
             background: #f5f5f7; border-radius: 17px; border-width: 1px; border-color: #ffffff99;
             drop-shadow-blur: 38px; drop-shadow-color: #10234530; drop-shadow-offset-y: 10px;
             TouchArea {}
@@ -567,19 +622,12 @@ export component Monitor inherits Window {
                     if root.dialog == 2: Label { text: root.name; color: #71757d; max-width: 190px; font-size: 13px; }
                 }
                 if root.dialog < 3: Rectangle {
-                    height: 304px; background: white; border-radius: 12px; border-color: #dcdde2; border-width: 1px;
+                    height: root.dialog == 1 ? 154px : 304px; background: white; border-radius: 12px; border-color: #dcdde2; border-width: 1px;
                     if root.dialog == 1: VerticalLayout {
                         padding-left: 13px; padding-right: 13px; alignment: center;
                         Field { caption: "环境名称"; value <=> root.name; }
                         Field { caption: "环境编号"; locked: true; value <=> root.target; }
                         Field { caption: "指纹种子"; hint: "默认"; value <=> root.seed; refresh: true; regenerate => {root.new-seed();} }
-                        Field { caption: "目标域名"; hint: "域名或完整 URL，默认 HTTPS"; value <=> root.mapping-target; locked: root.saving; typed(s) => {root.mapping-preview = "";} }
-                        Field { caption: "虚拟入口"; locked: true; value <=> root.mapping-preview; }
-                        HorizontalLayout {
-                            height: 40px; spacing: 8px;
-                            CheckBox { text: "启用 URL 映射（保存后生效）"; checked <=> root.mapping-enabled; enabled: !root.saving; horizontal-stretch: 1; }
-                            Button { caption: "分配端口"; disabled: root.saving || root.mapping-target == ""; fire => {root.assign-port();} }
-                        }
                     }
                     if root.dialog == 2: VerticalLayout {
                         padding-left: 13px; padding-right: 13px; alignment: center;

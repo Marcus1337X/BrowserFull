@@ -29,7 +29,7 @@ pub fn record(c: &Connection, id: i64, session: &str, event: &CdpEvent) -> Resul
     };
     // The capture loop still needs the original headers and byte counts. Only
     // persist the event copy after registering newly observed origins.
-    let tx = if mapping::enabled(c, id)? {
+    let tx = if mapping::enabled(c)? {
         let tx = rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate)?;
         mapping::outbound(&tx, id, &mut details)?;
         Some(tx)
@@ -81,7 +81,7 @@ fn export_body(c: &Connection, dir: &Path, id: i64, seq: i64, formatted: bool) -
         uuid::Uuid::new_v4(),
         if formatted { "json" } else { "bin" }
     ));
-    let mapped = mapping::enabled(c, id)?;
+    let mapped = mapping::enabled(c)?;
     let transformed = capture::mapped_body(c, id, &src, &meta, mapped, complete)?;
     let output = if formatted {
         let value: Value = match transformed.as_deref() {
@@ -140,7 +140,7 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
                 data.push(json!({"name":tool,"arguments":args}));
             }
             let mut steps = json!(data);
-            if mapping::enabled(c, id)? {
+            if mapping::enabled(c)? {
                 mapping::outbound(c, id, &mut steps)?;
             }
             c.execute(
@@ -212,7 +212,7 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
         .map(regex_lite::Regex::new)
         .transpose()?;
     let export = action == "events_export";
-    let mapped = mapping::enabled(c, id)?;
+    let mapped = mapping::enabled(c)?;
     let limit = c.query_row("SELECT value FROM settings WHERE key='pageSize'", [], |r| {
         r.get::<_, usize>(0)
     })?;
@@ -306,13 +306,13 @@ mod mapping_tests {
         let mut c = db(root.path())?;
         let id = 123456;
         register(&c, &json!({"name":"test"}), Some(id))?;
-        let alias = mapping::assign(&mut c, id, "https://example.test")?;
+        let alias = mapping::assign(&mut c, "https://example.test")?;
         let args = json!({"url":"https://example.test/path"});
         c.execute(
             "INSERT INTO log(id,tool,args,result) VALUES(?,?,?,?)",
             params![id, "agent_browser_open", args.to_string(), "{}"],
         )?;
-        mapping::set_enabled(&c, id, true)?;
+        mapping::set_enabled(&c, true)?;
 
         let saved = manage(
             &c,
