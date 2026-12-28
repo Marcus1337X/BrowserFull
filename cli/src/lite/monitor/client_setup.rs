@@ -8,7 +8,7 @@ use std::{
 use toml_edit::{value, Array, DocumentMut};
 
 type Outcome<T> = Result<T, &'static str>;
-const SERVER: &str = "BrowserLite";
+const SERVER: &str = "BrowserFull";
 const INVALID: &str = "配置格式异常，未修改";
 const CONFLICT: &str = "同名服务冲突，未修改";
 const READ: &str = "无法读取客户端配置";
@@ -71,7 +71,7 @@ fn key<'a>(names: impl Iterator<Item = &'a str>) -> Outcome<String> {
     Ok(name.to_owned())
 }
 
-// Only retarget a prior BrowserLite stdio entry. Keep custom options intact.
+// Only retarget a prior BrowserFull stdio entry. Keep custom options intact.
 fn same_command(command: Option<&str>, stdio: bool, exe: &str) -> Outcome<bool> {
     let old = command.filter(|_| stdio).ok_or(CONFLICT)?;
     if old.eq_ignore_ascii_case(exe) {
@@ -80,7 +80,7 @@ fn same_command(command: Option<&str>, stdio: bool, exe: &str) -> Outcome<bool> 
     if !old
         .rsplit(['/', '\\'])
         .next()
-        .is_some_and(|s| s.eq_ignore_ascii_case("BrowserLite.exe"))
+        .is_some_and(|s| s.eq_ignore_ascii_case("BrowserFull.exe"))
     {
         return Err(CONFLICT);
     }
@@ -207,15 +207,15 @@ pub(super) fn install(index: i32, exe: &str) -> Outcome<&'static str> {
 mod tests {
     use super::*;
 
-    const EXE: &str = r"C:\工具\Bob's Browser\BrowserLite.exe";
+    const EXE: &str = r"C:\工具\Bob's Browser\BrowserFull.exe";
 
     #[test]
     fn codex_keeps_comments_other_servers_and_options() {
         let source = r#"# keep this
 [mcp_servers.other]
 command = "other"
-[mcp_servers.browserlite]
-command = 'D:\old\BrowserLite.exe'
+[mcp_servers.browserfull]
+command = 'D:\old\BrowserFull.exe'
 args = ["--mcp"]
 startup_timeout_sec = 45
 "#;
@@ -226,7 +226,7 @@ startup_timeout_sec = 45
             doc["mcp_servers"]["other"]["command"].as_str(),
             Some("other")
         );
-        let entry = &doc["mcp_servers"]["browserlite"];
+        let entry = &doc["mcp_servers"]["browserfull"];
         assert_eq!(entry["command"].as_str(), Some(EXE));
         assert_eq!(entry["startup_timeout_sec"].as_integer(), Some(45));
         assert_eq!(codex(&saved, EXE), Ok(None));
@@ -263,9 +263,9 @@ startup_timeout_sec = 45
             assert_eq!(update(&file, EXE, index), Ok("已配置"));
             assert_eq!(fs::read(&file).unwrap(), original);
             let conflict = if index == 0 {
-                "[mcp_servers.BrowserLite]\ncommand='other'"
+                "[mcp_servers.BrowserFull]\ncommand='other'"
             } else {
-                r#"{"mcpServers":{"BrowserLite":{"url":"https://example.org"}}}"#
+                r#"{"mcpServers":{"BrowserFull":{"url":"https://example.org"}}}"#
             };
             for (input, expected) in [(conflict, CONFLICT), ("{bad", INVALID)] {
                 fs::write(&file, input).unwrap();

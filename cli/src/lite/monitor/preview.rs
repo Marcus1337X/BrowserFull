@@ -84,11 +84,11 @@ async fn receive(id: &str, tx: &watch::Sender<Frame>) -> Result<()> {
         tokio_tungstenite::connect_async(url),
     )
     .await??;
-    if !response.headers().contains_key("x-browserlite-preview") {
+    if !response.headers().contains_key("x-browserfull-preview") {
         return Err("preview unavailable".into());
     }
     // Older daemons still accept the original fixed-size request.
-    let adaptive = response.headers().contains_key("x-browserlite-adaptive");
+    let adaptive = response.headers().contains_key("x-browserfull-adaptive");
     let request = if adaptive { "auto" } else { "small" };
     let mut previous = String::new();
     loop {

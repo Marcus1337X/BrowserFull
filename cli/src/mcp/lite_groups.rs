@@ -1,4 +1,4 @@
-//! Compact BrowserLite discovery without changing the handlers or saved flow format.
+//! Compact BrowserFull discovery without changing the handlers or saved flow format.
 use super::*;
 
 struct Group {
@@ -100,7 +100,7 @@ const GROUPS: &[Group] = &[
     },
 ];
 
-// Apply BrowserLite policy before grouping and pagination. Keep the upstream CLI
+// Apply BrowserFull policy before grouping and pagination. Keep the upstream CLI
 // definitions unchanged for legacy calls and argument validation.
 pub(super) fn prepare(tools: &mut Vec<Value>) {
     tools.retain(|t| t["name"].as_str().is_some_and(lite_tool_allowed));

@@ -1,8 +1,8 @@
 # BrowserFull 项目协作规则
 
-本文件适用于整个仓库及所有子目录。开发前先阅读本文件和根目录的 `BrowserLite-MCP-Plan.txt`。
+本文件适用于整个仓库及所有子目录。开发前先阅读本文件和根目录的 `BrowserFull-MCP-Plan.txt`。
 
-本仓库由 BrowserLite 复制而来。当前 Windows x64 应用仍使用 `BrowserLite.exe` 文件名。Rust 工作区的入口是 `cli/src/main.rs`，桌面界面在 `cli/ui`，打包和验收脚本在 `scripts`。
+本仓库由 BrowserLite 复制而来。当前 Windows x64 应用使用 `BrowserFull.exe` 文件名。Rust 工作区的入口是 `cli/src/main.rs`，桌面界面在 `cli/ui`，打包和验收脚本在 `scripts`。
 
 接手开发时参阅 [Agent 开发交接](docs/AGENT-HANDOFF.md)。其中 BrowserLite 的构建和发布链接仅供历史参考。新任务使用 [BrowserFull Actions](https://github.com/Marcus1337X/BrowserFull/actions)，核对运行所属仓库、分支和提交。
 
@@ -24,7 +24,7 @@
 
 ## 迭代自动替换
 
-- 每次迭代生成新 EXE 后，持续跟进云端构建和本轮针对性检查。通过后直接下载对应提交的成品并替换本机 `dist/BrowserLite.exe`，无需用户另发“替换”指令。用户明确要求暂缓时除外。
+- 每次迭代生成新 EXE 后，持续跟进云端构建和本轮针对性检查。通过后直接下载对应提交的成品并替换本机 `dist/BrowserFull.exe`，无需用户另发“替换”指令。用户明确要求暂缓时除外。
 - 替换前核对构建提交、安装包和 EXE 的 SHA-256。构建、检查或校验失败时保留原版。保留环境数据和配置，不创建或保留本地旧版 EXE 备份。需要回退时从 GitHub 获取对应版本，若产物已过期则通过 GitHub Actions 重新构建对应提交。
 - 替换后复核本机 EXE 的 SHA-256，失败时用已校验的成品重新安装并复核。不要强制结束正在运行的 GUI、MCP 或浏览器进程。交付时说明替换结果及需要重启的进程。
 

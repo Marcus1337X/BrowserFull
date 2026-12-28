@@ -11,11 +11,11 @@ keywords = ["browser", "automation", "ai", "cdp", "chrome"]
 categories = ["command-line-utilities", "web-programming"]
 
 [[bin]]
-name="BrowserLite"
+name="BrowserFull"
 path="src/main.rs"
 
 # Build the inherited CLI only as a separate regression fixture. The shipped
-# BrowserLite target keeps its restricted command set with any feature selection.
+# BrowserFull target keeps its restricted command set with any feature selection.
 [features]
 upstream-cli-tests = []
 

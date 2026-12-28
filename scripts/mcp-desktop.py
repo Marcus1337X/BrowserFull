@@ -37,7 +37,7 @@ def call(tool_name, **args):
     result = rpc("tools/call", name=tool_name, arguments=args)
     if not result.get("isError"):
         passed.add(tool_name)
-        if tool_name == "browserlite":
+        if tool_name == "browserfull":
             actions.add(args["action"])
     if result["content"][0]["type"] == "image":
         return result["content"][0]["mimeType"]
@@ -55,7 +55,7 @@ def web(tool_name, **args):
 
 
 def js(expr):
-    v = call("browserlite_debug", session=str(ident), method="Runtime.evaluate",
+    v = call("browserfull_debug", session=str(ident), method="Runtime.evaluate",
              params={"expression":expr, "returnByValue":True, "awaitPromise":True})
     return v["result"].get("value")
 
@@ -78,7 +78,7 @@ def check(label, ok):
 
 def network():
     def app(action, **args):
-        return call("browserlite", action=action, id=ident, **args)
+        return call("browserfull", action=action, id=ident, **args)
 
     web("network_requests")
     har = exe.parent/"lab.har"
@@ -168,7 +168,7 @@ def react():
 
 
 def removal():
-    call("browserlite",action="delete",id=ident)
+    call("browserfull",action="delete",id=ident)
     data = exe.parent/"data"
     with sqlite3.connect((data/"browser.db").as_uri()+"?mode=ro",uri=True) as db:
         tables = ["flows","bodies","recording","events","log","tasks","debugging","exit_info"]
@@ -222,16 +222,16 @@ with ThreadingHTTPServer(("127.0.0.1",0),handler) as server:
     base = f"http://127.0.0.1:{server.server_port}"
     with subprocess.Popen([exe,"--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           encoding="utf8", cwd=exe.parent,
-                          env=dict(os.environ,BROWSERLITE_TEST_PORT=str(server.server_port),
+                          env=dict(os.environ,BROWSERFULL_TEST_PORT=str(server.server_port),
                                    AGENT_BROWSER_CONFIRM_ACTIONS="click")) as proc:
         try:
             if full:
                 import mcp_suite as suite
                 catalog = suite.catalog(rpc)
-            ident = call("browserlite",action="create")["id"]
+            ident = call("browserfull",action="create")["id"]
             if full:
                 other = suite.setup(call, ident)
-            call("browserlite",action="record_start",id=ident)
+            call("browserfull",action="record_start",id=ident)
             web("open",url=base+"/")
             network()
             if network_only:

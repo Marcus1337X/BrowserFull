@@ -26,8 +26,8 @@ fn embed_windows_icon() {
     if std::env::var("TARGET").as_deref() != Ok("x86_64-pc-windows-msvc") {
         return;
     }
-    println!("cargo:rerun-if-changed=ui/browserlite.rc");
-    println!("cargo:rerun-if-changed=ui/art/browserlite.ico");
+    println!("cargo:rerun-if-changed=ui/browserfull.rc");
+    println!("cargo:rerun-if-changed=ui/art/browserfull.ico");
     // Cargo can locate the MSVC linker without putting the SDK tools on PATH.
     let sdk = std::env::var_os("ProgramFiles(x86)")
         .map(|dir| Path::new(&dir).join("Windows Kits/10/bin"))
@@ -39,15 +39,15 @@ fn embed_windows_icon() {
                 .filter(|path| path.is_file())
                 .max()
         });
-    let res = Path::new(&std::env::var_os("OUT_DIR").unwrap()).join("browserlite.res");
+    let res = Path::new(&std::env::var_os("OUT_DIR").unwrap()).join("browserfull.res");
     let status = std::process::Command::new(sdk.unwrap_or_else(|| "rc.exe".into()))
         .args(["/nologo", "/fo"])
         .arg(&res)
-        .arg("ui/browserlite.rc")
+        .arg("ui/browserfull.rc")
         .status()
         .expect("Windows SDK resource compiler is required for the app icon");
-    assert!(status.success(), "Failed to compile BrowserLite icon");
-    println!("cargo:rustc-link-arg-bin=BrowserLite={}", res.display());
+    assert!(status.success(), "Failed to compile BrowserFull icon");
+    println!("cargo:rustc-link-arg-bin=BrowserFull={}", res.display());
 }
 
 fn main() {

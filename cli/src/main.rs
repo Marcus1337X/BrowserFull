@@ -1976,7 +1976,7 @@ fn main() {
     }
     // A managed browser persists its own profile. Never restore, save or expire
     // state in the upstream CLI's shared directory, including in the daemon.
-    if lite::enabled() || env::var_os("BROWSERLITE_ENV").is_some() {
+    if lite::enabled() || env::var_os("BROWSERFULL_ENV").is_some() {
         for key in [
             "AGENT_BROWSER_NAMESPACE",
             "AGENT_BROWSER_STATE",
@@ -2090,7 +2090,7 @@ fn main() {
     let mut flags = parse_flags(&args);
     flags.extensions.clear();
     flags.plugins.clear();
-    if lite::enabled() || env::var_os("BROWSERLITE_ENV").is_some() {
+    if lite::enabled() || env::var_os("BROWSERFULL_ENV").is_some() {
         flags.state = None;
         flags.session_name = None;
         flags.namespace = None;
@@ -2122,7 +2122,7 @@ fn main() {
             || (cmd == "get" && clean.get(1).is_some_and(|v| v == "cdp-url"))
     });
     if flags.cli_extensions || (!upstream_test && unsupported) {
-        eprintln!("Unsupported BrowserLite command or extension. Use --mcp for BrowserLite MCP.");
+        eprintln!("Unsupported BrowserFull command or extension. Use --mcp for BrowserFull MCP.");
         exit(1);
     }
     tls::configure_process(&flags);
@@ -2359,7 +2359,7 @@ fn main() {
         }
     };
     // This marker belongs to this CLI call, never to the long-lived daemon.
-    if env::var_os("BROWSERLITE_ENV").is_some() && env::var_os("BROWSERLITE_FOLD_LOCATOR").is_some()
+    if env::var_os("BROWSERFULL_ENV").is_some() && env::var_os("BROWSERFULL_FOLD_LOCATOR").is_some()
     {
         cmd["liteFoldLocator"] = json!(true);
     }

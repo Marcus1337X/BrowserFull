@@ -21,7 +21,7 @@ def catalog(rpc):
 def coverage(tools, passed, actions, check):
     for label, expected, actual in [
         ("tools", set(tools), passed),
-        ("actions", set(tools["browserlite"]["action"]["enum"]), actions),
+        ("actions", set(tools["browserfull"]["action"]["enum"]), actions),
     ]:
         print(label, len(actual), "/", len(expected), "missing", sorted(expected - actual))
         check(label, expected == actual)
@@ -33,7 +33,7 @@ def setup(call, ident):
 
     def app(action, **args):
         args.setdefault("id", ident)
-        return call("browserlite", action=action, **args)
+        return call("browserfull", action=action, **args)
 
     other = app("copy")["id"]
     assert other != ident
@@ -195,7 +195,7 @@ def exercise(web, js, call, check, ident, other, base, root, server):
             assert "Inside" in str(web("element", selector="h2", action="text"))
         finally:
             web("frame_main")
-        assert "BrowserLite Lab" in str(web("element", selector="h1", action="text"))
+        assert "BrowserFull Lab" in str(web("element", selector="h1", action="text"))
 
     def tabs():
         web("tab_new", label="labtab", url=base+"/frame")
@@ -222,7 +222,7 @@ def exercise(web, js, call, check, ident, other, base, root, server):
     def recording(name, ext):
         path = root/(name+ext)
         web(name+"_start")
-        js("document.title='BrowserLite Lab'")
+        js("document.title='BrowserFull Lab'")
         web(name+"_stop", path=str(path))
         assert path.stat().st_size > 0
 
@@ -239,8 +239,8 @@ def exercise(web, js, call, check, ident, other, base, root, server):
 
     def verify_result(name, args):
         result = web(name, **args)
-        expected = {"page_info":"BrowserLite Lab", "snapshot":"Run", "get_attr":"Name",
-                    "eval":"BrowserLite Lab", "batch":"BrowserLite Lab", "find":"Run"}
+        expected = {"page_info":"BrowserFull Lab", "snapshot":"Run", "get_attr":"Name",
+                    "eval":"BrowserFull Lab", "batch":"BrowserFull Lab", "find":"Run"}
         if name in expected:
             assert expected[name] in str(result), str(result)[:100]
 
@@ -274,8 +274,8 @@ def exercise(web, js, call, check, ident, other, base, root, server):
     js("localStorage.marker='first';document.cookie='marker=first; Max-Age=3600';true")
     for name, args in [
         ("single active", dict(name="agent_browser_open", session=str(other), url=base+"/")),
-        ("body isolation", dict(name="browserlite", action="body", id=other, seq=body_id)),
-        ("export isolation", dict(name="browserlite", action="body_export", id=other, seq=body_id)),
+        ("body isolation", dict(name="browserfull", action="body", id=other, seq=body_id)),
+        ("export isolation", dict(name="browserfull", action="body_export", id=other, seq=body_id)),
     ]:
         try:
             call(args.pop("name"), **args)
@@ -288,7 +288,7 @@ def exercise(web, js, call, check, ident, other, base, root, server):
 
 def isolation(web, js, call, check, ident, other, base):
     call("agent_browser_open", session=str(other), url=base+"/")
-    v = call("browserlite_debug", session=str(other), method="Runtime.evaluate",
+    v = call("browserfull_debug", session=str(other), method="Runtime.evaluate",
              params={"expression":"[localStorage.marker||null,document.cookie]", "returnByValue":True})
     check("B storage", v["result"]["value"] == [None, ""])
     call("agent_browser_close", session=str(other))

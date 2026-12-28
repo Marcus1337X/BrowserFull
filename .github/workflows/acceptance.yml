@@ -28,39 +28,39 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.build }}
-          name: BrowserLite-windows-x64
+          name: BrowserFull-windows-x64
           path: dist
       - name: Verify package and isolate single EXE
         shell: pwsh
         run: |
-          $p='dist/BrowserLite-windows-x64.zip'
+          $p='dist/BrowserFull-windows-x64.zip'
           if ((Get-FileHash $p).Hash -ne ((Get-Content "$p.sha256").Split(' ')[0])) {throw 'Invalid package'}
           Expand-Archive $p -DestinationPath dist/package
           New-Item -ItemType Directory '独立 运行'
-          Copy-Item dist/package/BrowserLite.exe '独立 运行/'
-          Get-FileHash '独立 运行/BrowserLite.exe'
+          Copy-Item dist/package/BrowserFull.exe '独立 运行/'
+          Get-FileHash '独立 运行/BrowserFull.exe'
           python -m pip install psutil pywin32 --disable-pip-version-check
       - name: Offline provisioning and browser scenarios
         env:
           PYTHONUTF8: '1'
-        run: python -u scripts/acceptance.py "独立 运行/BrowserLite.exe" browser
+        run: python -u scripts/acceptance.py "独立 运行/BrowserFull.exe" browser
       - name: Body capture and round trip
         if: always() && !cancelled()
         env:
           PYTHONUTF8: '1'
           LARGE: ${{ inputs.large }}
-        run: python -u scripts/acceptance.py "独立 运行/BrowserLite.exe" transfer
+        run: python -u scripts/acceptance.py "独立 运行/BrowserFull.exe" transfer
       - name: Forced termination and recovery
         if: always() && !cancelled()
         env:
           PYTHONUTF8: '1'
-        run: python -u scripts/acceptance.py "独立 运行/BrowserLite.exe" recovery
+        run: python -u scripts/acceptance.py "独立 运行/BrowserFull.exe" recovery
       - name: Lifecycle and orphan check
         if: always() && !cancelled()
         env:
           PYTHONUTF8: '1'
           ROUNDS: ${{ inputs.cycles }}
-        run: python -u scripts/acceptance.py "独立 运行/BrowserLite.exe" cycles
+        run: python -u scripts/acceptance.py "独立 运行/BrowserFull.exe" cycles
       - name: Claude Code MCP health check
         timeout-minutes: 4
         shell: pwsh
@@ -72,13 +72,13 @@ jobs:
           npm install --no-audit --no-fund --prefix $tools '@anthropic-ai/claude-code@2.1.358'
           if ($LASTEXITCODE) {throw 'Claude Code install failed'}
           $cli=Join-Path $tools 'node_modules/@anthropic-ai/claude-code/bin/claude.exe'
-          $exe=(Resolve-Path '独立 运行/BrowserLite.exe').Path
+          $exe=(Resolve-Path '独立 运行/BrowserFull.exe').Path
           & $cli --version
-          & $cli mcp add --scope local BrowserLite -- $exe --mcp
+          & $cli mcp add --scope local BrowserFull -- $exe --mcp
           if ($LASTEXITCODE) {throw 'Claude Code registration failed'}
           $status=(& $cli mcp list | Out-String)
           Write-Output $status
-          if ($LASTEXITCODE -or $status -notmatch '(?im)BrowserLite.*Connected') {throw 'Claude Code could not connect'}
+          if ($LASTEXITCODE -or $status -notmatch '(?im)BrowserFull.*Connected') {throw 'Claude Code could not connect'}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

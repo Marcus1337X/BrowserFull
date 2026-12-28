@@ -158,8 +158,8 @@ component LogRow inherits Rectangle {
     Rule { y: parent.height - 1px;}
 }
 export component Monitor inherits Window {
-    icon: @image-url("art/browserlite.png");
-    title: ready ? "BrowserLite  ·  就绪" : "BrowserLite  ·  环境监视器";
+    icon: @image-url("art/browserfull.png");
+    title: ready ? "BrowserFull  ·  就绪" : "BrowserFull  ·  环境监视器";
     preferred-width: 1040px; preferred-height: 780px;
     min-width: 820px; min-height: 560px;
     no-frame: true; background: transparent;
@@ -275,7 +275,7 @@ export component Monitor inherits Window {
             Rule { y: parent.height - 1px; }
             Label {
                 x: 18px; width: root.side - self.x; height: parent.height;
-                text: "BrowserLite"; font-family: "Segoe UI"; font-weight: 600; font-size: 16px;
+                text: "BrowserFull"; font-family: "Segoe UI"; font-weight: 600; font-size: 16px;
             }
             HorizontalLayout {
                 x: root.side; width: parent.width - self.x - 3 * root.caption-button;
@@ -376,7 +376,7 @@ export component Monitor inherits Window {
                     padding-bottom: 39px; alignment: center;
                     Rectangle { height: 127px; Image { source: @image-url("art/logo.svg"); width: 120px; height: 127px; } }
                     Rectangle { height: 15px; }
-                    Label { text: "BrowserLite"; font-family: "Segoe UI"; font-weight: 700; font-size: 35px; height: 44px; horizontal-alignment: center; color: #323944; }
+                    Label { text: "BrowserFull"; font-family: "Segoe UI"; font-weight: 700; font-size: 35px; height: 44px; horizontal-alignment: center; color: #323944; }
                     Rectangle { height: 8px; }
                     Label { text: root.ready ? "选择左侧环境，查看指纹信息" : "正在准备…"; height: 24px; color: #6f7480; horizontal-alignment: center; }
                 }

@@ -36,7 +36,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.build }}
-          name: BrowserLite-windows-x64
+          name: BrowserFull-windows-x64
           path: dist
       - shell: pwsh
         env:
@@ -46,16 +46,16 @@ jobs:
           NETWORK_ONLY: ${{ inputs.network_only }}
           EXTENDED_NETWORK: ${{ inputs.extended_network }}
         run: |
-          $p='dist/BrowserLite-windows-x64.zip'
+          $p='dist/BrowserFull-windows-x64.zip'
           if ((Get-FileHash $p).Hash -ne ((Get-Content "$p.sha256").Split(' ')[0])) {throw 'Invalid package'}
           Expand-Archive $p -DestinationPath 'dist/lab'
-          Get-FileHash dist/lab/BrowserLite.exe | Format-List Hash
+          Get-FileHash dist/lab/BrowserFull.exe | Format-List Hash
           if ($env:MAPPING_ONLY -eq 'true') {
-            python -u scripts/mapping-smoke.py 'dist/lab/BrowserLite.exe'
+            python -u scripts/mapping-smoke.py 'dist/lab/BrowserFull.exe'
             exit $LASTEXITCODE
           }
           if ($env:NETWORK_ONLY -ne 'true') {
             npm install --prefix dist/lab --no-save --ignore-scripts --no-audit --no-fund react@18.3.1 react-dom@18.3.1
             if ($LASTEXITCODE) { throw 'Failed to prepare React test page' }
           }
-          python -u scripts/mcp-desktop.py 'dist/lab/BrowserLite.exe'
+          python -u scripts/mcp-desktop.py 'dist/lab/BrowserFull.exe'

@@ -843,15 +843,15 @@ const LITE_DISABLED_ARGS: &[&str] = &[
 ];
 
 pub(crate) fn check_lite_call(name: &str, args: &Value) -> Result<(), &'static str> {
-    if name == "browserlite"
+    if name == "browserfull"
         && matches!(
             args["action"].as_str(),
             Some("import" | "export" | "kernel_import" | "kernel_remove" | "seed_generate")
         )
     {
-        return Err("BrowserLite 已移除此操作");
+        return Err("BrowserFull 已移除此操作");
     }
-    if name == "browserlite_debug"
+    if name == "browserfull_debug"
         && !args["method"]
             .as_str()
             .is_some_and(crate::lite::debug::supports)
@@ -862,10 +862,10 @@ pub(crate) fn check_lite_call(name: &str, args: &Value) -> Result<(), &'static s
         return Err("语言和时区按出口 IP 自动确定");
     }
     if !lite_tool_allowed(name) {
-        return Err("BrowserLite 未提供此工具，请使用环境配置或 browserlite 流程管理");
+        return Err("BrowserFull 未提供此工具，请使用环境配置或 browserfull 流程管理");
     }
     if name.starts_with("agent_browser_") && args.get("capture").is_some() {
-        return Err("请通过 browserlite 的 log、flow_save 和 replay 管理流程");
+        return Err("请通过 browserfull 的 log、flow_save 和 replay 管理流程");
     }
     if name.starts_with("agent_browser_")
         && LITE_DISABLED_ARGS
@@ -888,7 +888,7 @@ pub(crate) fn check_lite_call(name: &str, args: &Value) -> Result<(), &'static s
                         "geo" | "geolocation" | "device" | "viewport" | "timezone" | "locale"
                     ))
             {
-                return Err("批量操作包含 BrowserLite 已停用的命令");
+                return Err("批量操作包含 BrowserFull 已停用的命令");
             }
         }
     }
@@ -982,8 +982,8 @@ fn initialize_result(params: Option<&Value>, config: &McpConfig) -> Value {
         return json!({
             "protocolVersion": protocol_version,
             "capabilities": {"tools": {}},
-            "serverInfo": {"name":"BrowserLite","title":"BrowserLite","version":env!("CARGO_PKG_VERSION")},
-            "instructions": "Use browserlite to manage environments. Pass a six-digit session to agent_browser_* tools. Only one environment runs at a time. Use agent_browser_snapshot for element refs. Configure width and height together with browserlite edit. Use browserlite log, flow_save, flows and replay for environment-scoped workflows. record_start and record_stop control network logging only."
+            "serverInfo": {"name":"BrowserFull","title":"BrowserFull","version":env!("CARGO_PKG_VERSION")},
+            "instructions": "Use browserfull to manage environments. Pass a six-digit session to agent_browser_* tools. Only one environment runs at a time. Use agent_browser_snapshot for element refs. Configure width and height together with browserfull edit. Use browserfull log, flow_save, flows and replay for environment-scoped workflows. record_start and record_stop control network logging only."
         });
     }
     json!({
@@ -1066,14 +1066,14 @@ fn tool_profile_summaries() -> Vec<Value> {
             (true, ToolProfile::Mobile) => "Media, touch, swipe and mouse tools.",
             (true, ToolProfile::State) => "Cookies, storage, browser state and sessions.",
             (true, ToolProfile::Debug) => "Debugging, profiling, files and diagnostics.",
-            (true, ToolProfile::All) => "All BrowserLite MCP tools.",
+            (true, ToolProfile::All) => "All BrowserFull MCP tools.",
             _ => profile.description(),
         };
         json!({
             "name": profile.name(),
             "description": description,
             "toolCount": tool_count,
-            "usage": if lite { "BrowserLite.exe --mcp".to_string() } else {
+            "usage": if lite { "BrowserFull.exe --mcp".to_string() } else {
                 format!("agent-browser mcp --tools {}", profile.name())
             },
         })
@@ -6431,7 +6431,7 @@ mod tests {
         }
         assert!(check_lite_call(TOOL_SESSION_INFO, &json!({})).is_ok());
         assert!(check_lite_call(TOOL_OPEN, &json!({"session":"123456"})).is_ok());
-        assert!(check_lite_call("browserlite", &json!({"action":"record_start"})).is_ok());
+        assert!(check_lite_call("browserfull", &json!({"action":"record_start"})).is_ok());
     }
 
     #[test]

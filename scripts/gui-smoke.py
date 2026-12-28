@@ -75,7 +75,7 @@ def preview_window():
         if pid.value == gui.pid and user.IsWindowVisible(handle):
             title = ctypes.create_unicode_buffer(128)
             user.GetWindowTextW(handle, title, 128)
-            if title.value == "BrowserLite · 画面":
+            if title.value == "BrowserFull · 画面":
                 found.append(wintypes.HWND(handle))
         return True
 
@@ -92,7 +92,7 @@ def window_bounds(handle):
 
 def preview_read_only(ident):
     def evaluate(expression):
-        result = tool("browserlite_debug", session=str(ident), method="Runtime.evaluate",
+        result = tool("browserfull_debug", session=str(ident), method="Runtime.evaluate",
                       params={"expression": expression, "returnByValue": True})
         assert not result.get("isError"), result
         return json.loads(result["content"][0]["text"])["result"]["value"]
@@ -146,7 +146,7 @@ def preview_sample(ident):
     from collections import Counter
 
     def evaluate(expression):
-        r = tool("browserlite_debug", session=str(ident), method="Runtime.evaluate",
+        r = tool("browserfull_debug", session=str(ident), method="Runtime.evaluate",
                  params={"expression": expression, "returnByValue": True})
         assert not r.get("isError"), r
         return json.loads(r["content"][0]["text"])["result"]["value"]
@@ -286,7 +286,7 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 def call(action, **args):
-    return tool("browserlite", action=action, **args)
+    return tool("browserfull", action=action, **args)
 
 
 def tool(name, **args):
@@ -299,7 +299,7 @@ def tool(name, **args):
 
 with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.TemporaryDirectory() as sandbox:
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    os.environ["BROWSERLITE_TEST_PORT"] = str(server.server_port)
+    os.environ["BROWSERFULL_TEST_PORT"] = str(server.server_port)
     codex_home = Path(sandbox) / "测试 Codex"
     codex_home.mkdir()
     config = codex_home / "config.toml"
@@ -314,7 +314,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
             # Check the actual window icon, independently of Explorer's EXE icon.
             user.SendMessageW.restype = ctypes.c_ssize_t
             assert any(user.SendMessageW(hwnd, 0x007F, size, 0) for size in (0, 1, 2)), "WM_GETICON"
-            print("BrowserLite window icon present")
+            print("BrowserFull window icon present")
         # Windows runners can start with the bottom/right edges off screen.
         sw, sh = user.GetSystemMetrics(0), user.GetSystemMetrics(1)
         assert user.SetWindowPos(hwnd, 0, 0, 0, min(sw, 1000), min(sh - 48, 760), 4)
@@ -342,10 +342,10 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         time.sleep(.6)
         click(width - 89, command_y)
         time.sleep(.6)
-        wait(lambda: "BrowserLite" in config.read_text(encoding="utf8"))
+        wait(lambda: "BrowserFull" in config.read_text(encoding="utf8"))
         servers = tomllib.loads(config.read_text(encoding="utf8"))["mcp_servers"]
         assert servers["other"] == {"command":"other"}
-        assert servers["BrowserLite"] == {"command":str(exe),"args":["--mcp"]}
+        assert servers["BrowserFull"] == {"command":str(exe),"args":["--mcp"]}
         assert user.GetClipboardSequenceNumber() == clipboard
         print("Copy and one-click setup use separate controls")
         if not prior:
@@ -417,7 +417,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
         with sqlite3.connect(db) as conn:
             assert conn.execute(
                 "SELECT tool,json_extract(args,'$.action') FROM log WHERE id=?", (ident,)
-            ).fetchall() == [("browserlite", "edit")]
+            ).fetchall() == [("browserfull", "edit")]
         print("Right-click edit, seed refresh and stable ID passed")
         if not prior:
             # Reopen settings after creating the environment and enable it globally.

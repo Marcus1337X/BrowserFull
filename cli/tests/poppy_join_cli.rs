@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use tempfile::TempDir;
 
-const BIN: &str = env!("CARGO_BIN_EXE_BrowserLite");
+const BIN: &str = env!("CARGO_BIN_EXE_BrowserFull");
 const TOKEN: &str = "valid-token";
 
 fn fixture(name: &str) -> PathBuf {

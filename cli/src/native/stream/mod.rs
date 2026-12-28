@@ -987,7 +987,7 @@ mod tests {
         let (mut ws, response) = tokio_tungstenite::connect_async(format!("{url}/123456"))
             .await
             .unwrap();
-        assert!(response.headers().contains_key("x-browserlite-preview"));
+        assert!(response.headers().contains_key("x-browserfull-preview"));
         ws.send(Message::Text("small".into())).await.unwrap();
         // No browser attached: an empty snapshot, no dashboard status or tabs.
         let reply = tokio::time::timeout(Duration::from_secs(2), ws.next())

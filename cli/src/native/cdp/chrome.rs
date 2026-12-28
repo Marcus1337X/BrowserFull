@@ -537,8 +537,8 @@ impl LaunchOptions {
                 .is_some_and(|dir| {
                     // Native GUI collection uses the same bundled binary without
                     // installing daemon-specific environment variables in the UI.
-                    let managed = (std::env::var_os("BROWSERLITE_ENV").is_some()
-                        && std::env::var("BROWSERLITE_KERNEL").as_deref()
+                    let managed = (std::env::var_os("BROWSERFULL_ENV").is_some()
+                        && std::env::var("BROWSERFULL_KERNEL").as_deref()
                             == Ok(crate::lite::bundle::VERSION))
                         || dir.starts_with(
                             crate::lite::root()
@@ -611,7 +611,7 @@ fn build_chrome_args_in(
         .as_ref()
         .is_some_and(|exts| !exts.is_empty())
     {
-        return Err("BrowserLite does not support extensions".into());
+        return Err("BrowserFull does not support extensions".into());
     }
     // Chrome only honors the last --enable-features switch on the command
     // line, so every feature must be collected into a single flag.
@@ -647,7 +647,7 @@ fn build_chrome_args_in(
                 | "load-component-extension"
                 | "enable-extensions"
         ) {
-            return Err("BrowserLite does not support extensions".into());
+            return Err("BrowserFull does not support extensions".into());
         }
         if let Some(values) = arg.strip_prefix("--enable-features=") {
             for feature in values.split(',').map(str::trim).filter(|f| !f.is_empty()) {
@@ -3933,7 +3933,7 @@ exec sleep 60
     }
 
     #[test]
-    fn browserlite_rejects_extension_paths_and_switches() {
+    fn browserfull_rejects_extension_paths_and_switches() {
         for headless in [true, false] {
             let opts = LaunchOptions {
                 headless,

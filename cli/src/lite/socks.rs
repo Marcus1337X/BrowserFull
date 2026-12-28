@@ -175,14 +175,14 @@ pub(super) async fn start(address: &Address) -> Result<Relay, &'static str> {
 pub(crate) async fn for_browser(
     options: &mut crate::native::cdp::chrome::LaunchOptions,
 ) -> Result<Option<Relay>, String> {
-    let Ok(id) = env::var("BROWSERLITE_SOCKS_ENV") else {
+    let Ok(id) = env::var("BROWSERFULL_SOCKS_ENV") else {
         return Ok(None);
     };
     let fail = "SOCKS5 环境配置不匹配，请重启环境";
-    if env::var("BROWSERLITE_ENV").ok().as_deref() != Some(id.as_str()) {
+    if env::var("BROWSERFULL_ENV").ok().as_deref() != Some(id.as_str()) {
         return Err(fail.into());
     }
-    let owner = env::var("BROWSERLITE_OWNER").map_err(|_| fail)?;
+    let owner = env::var("BROWSERFULL_OWNER").map_err(|_| fail)?;
     let raw: String = {
         let conn = rusqlite::Connection::open_with_flags(
             super::root().join("browser.db"),

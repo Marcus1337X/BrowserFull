@@ -67,7 +67,7 @@ class Fixture(http.server.BaseHTTPRequestHandler):
             return
         if self.path in ("/tiny-text","/tiny-binary"):
             binary=self.path=="/tiny-binary"
-            data=bytes(range(256)) if binary else "BrowserLite 快速响应".encode()
+            data=bytes(range(256)) if binary else "BrowserFull 快速响应".encode()
             self.send_header("Content-Type","application/octet-stream" if binary else "text/plain; charset=utf-8")
             self.send_header("Content-Length",str(len(data)))
             self.end_headers()
@@ -111,7 +111,7 @@ class Fixture(http.server.BaseHTTPRequestHandler):
             return
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
-        self.wfile.write(b"""<!doctype html><title>BrowserLite</title>
+        self.wfile.write(b"""<!doctype html><title>BrowserFull</title>
 <button id="dialog" onclick="alert('fixture');document.title='accepted'">Dialog</button>
 <div draggable="true" id="source" ondragstart="event.dataTransfer.setData('text/plain','fixture')">Drag me</div>
 <div id="drop" ondragover="event.preventDefault()" ondrop="event.preventDefault();this.textContent='dropped'">Drop here</div>
@@ -178,7 +178,7 @@ def tool(tool_name, **args):
 
 
 def app(action, **args):
-    return tool("browserlite",action=action,**args)
+    return tool("browserfull",action=action,**args)
 
 
 def environment_config(env_id=None):
@@ -191,7 +191,7 @@ def web(name, **args):
 
 
 def debug(method, **params):
-    return tool("browserlite_debug",method=method,params=params)
+    return tool("browserfull_debug",method=method,params=params)
 
 
 def js(expression):
@@ -270,7 +270,7 @@ def browser():
             if "nextCursor" not in page:
                 break
             params={"cursor":page["nextCursor"]}
-        assert {"browserlite","browserlite_debug","agent_browser_set_headers",
+        assert {"browserfull","browserfull_debug","agent_browser_set_headers",
                 "agent_browser_react_tree","agent_browser_webmcp_list","agent_browser_session_info"} <= names
         assert not any(n.startswith(("agent_browser_auth_","agent_browser_record_",
                                      "agent_browser_flow_","agent_browser_state_")) for n in names)
@@ -287,7 +287,7 @@ def browser():
             "mouse_button","react_renders","page_logs","get_attr","dialog_accept",
             "dialog_dismiss","network_har_start","network_har_stop")} <= names
         assert not {"agent_browser_get_text","agent_browser_get_title","agent_browser_back"} & names
-        print("BrowserLite MCP tool count",len(names))
+        print("BrowserFull MCP tool count",len(names))
     check("MCP tool scope and pagination",tool_surface)
 
     def provision():
@@ -321,10 +321,10 @@ def browser():
             app("default",id=original)
             app("delete",id=b)
         for action in ("import","export","kernel_import","kernel_remove","seed_generate"):
-            assert rpc("tools/call",dict(name="browserlite",arguments={"action":action})).get("isError"),action
+            assert rpc("tools/call",dict(name="browserfull",arguments={"action":action})).get("isError"),action
         for action in ("edit","copy","create"):
             args=dict(action=action,config={"kernel":"159.0.8154.58.1"})
-            assert rpc("tools/call",dict(name="browserlite",arguments=args)).get("isError"),action
+            assert rpc("tools/call",dict(name="browserfull",arguments=args)).get("isError"),action
         assert environment_config()["kernel"]=="159.0.8154.58"
     check("environment lifecycle, default settings and kernel protection",settings)
 
@@ -359,9 +359,9 @@ def browser():
         from webgl_probe import PIXEL_TEST, verify_pixel
         result=js(PIXEL_TEST)
         verify_pixel(result)
-        summary=debug("BrowserLite.summary")["result"]["value"]
+        summary=debug("BrowserFull.summary")["result"]["value"]
         assert summary.get("vendor") and summary.get("renderer") and summary.get("webgl"),summary
-        assert debug("BrowserLite.fingerprint")["result"]["value"].get("gpu")
+        assert debug("BrowserFull.fingerprint")["result"]["value"].get("gpu")
         return result
     check("WebGL clear, pixel readback and monitor graphics fields",webgl)
 
@@ -370,13 +370,13 @@ def browser():
         js("window.originalContext=HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext=function(kind,...args){return kind.startsWith('webgl')?null:window.originalContext.call(this,kind,...args)};true")
         try:
             for _ in range(2):
-                summary=debug("BrowserLite.summary")["result"]["value"]
+                summary=debug("BrowserFull.summary")["result"]["value"]
                 assert not {"webgl","renderer","vendor"}.intersection(summary)
                 assert summary["cores"] and summary["userAgent"]
                 assert all(v is not None and v!="" for v in summary.values())
-                detailed=debug("BrowserLite.fingerprint")["result"]["value"]
+                detailed=debug("BrowserFull.fingerprint")["result"]["value"]
                 assert "gpu" not in detailed and detailed["canvas"].startswith("data:image/")
-            assert js("document.title")=="BrowserLite"
+            assert js("document.title")=="BrowserFull"
         finally:
             js("HTMLCanvasElement.prototype.getContext=window.originalContext;delete window.originalContext")
     check("missing WebGL omits graphics fields and keeps page responsive",optional_fields)
@@ -393,7 +393,7 @@ def browser():
             user.GetWindowTextW(hwnd,title,256)
             pid=wintypes.DWORD()
             user.GetWindowThreadProcessId(hwnd,ctypes.byref(pid))
-            if "BrowserLite" in title.value and "就绪" in title.value and pid.value == window.pid:
+            if "BrowserFull" in title.value and "就绪" in title.value and pid.value == window.pid:
                 handles.append(hwnd)
             return True
         window=subprocess.Popen([exe],creationflags=subprocess.CREATE_NEW_CONSOLE)
@@ -424,7 +424,7 @@ def browser():
             assert changed["pendingRestart"] and "observed" not in changed["network"]
             user.PostMessageW(wintypes.HWND(handles[0]),0x10,0,0)
             assert window.wait(timeout=15)==0
-            assert js("document.title")=="BrowserLite"
+            assert js("document.title")=="BrowserFull"
             return {"withMonitor":samples,"withoutMonitor":memory("MCP + page")}
         finally:
             if window.poll() is None:
@@ -448,7 +448,7 @@ def browser():
             web("open",url=base+"/page")
             report=app("network_test")["network"]
             assert "失败" in report["status"] and "ip" not in report,report
-            assert js("document.title")=="BrowserLite"
+            assert js("document.title")=="BrowserFull"
         finally:
             Fixture.do_GET=previous
             web("close")
@@ -457,15 +457,15 @@ def browser():
 
     def forms():
         web("wait_for_selector",selector="#dynamic")
-        web("fill",selector="#dynamic",text="你好 BrowserLite")
-        assert js("document.querySelector('#dynamic').value")=="你好 BrowserLite"
-        assert "你好 BrowserLite" in str(web("element",action="value",selector="#dynamic"))
-        assert "你好 BrowserLite" in str(web("get_value",selector="#dynamic"))
+        web("fill",selector="#dynamic",text="你好 BrowserFull")
+        assert js("document.querySelector('#dynamic').value")=="你好 BrowserFull"
+        assert "你好 BrowserFull" in str(web("element",action="value",selector="#dynamic"))
+        assert "你好 BrowserFull" in str(web("get_value",selector="#dynamic"))
         step=[x for x in app("log") if x["tool"]=="agent_browser_fill"][-1]
         app("flow_save",steps=[step["seq"]],name="form")
         js("document.querySelector('#dynamic').value=''")
         app("replay",name="form")
-        assert js("document.querySelector('#dynamic').value")=="你好 BrowserLite"
+        assert js("document.querySelector('#dynamic').value")=="你好 BrowserFull"
     check("dynamic input and named replay",forms)
 
     def drag():
@@ -501,7 +501,7 @@ def browser():
         document.body.appendChild(script);
         setTimeout(()=>Promise.reject(new Error('fixture rejection')),10);true""")
         def recorded():
-            result=app("timeline",config={"task":"browser","event":"BrowserLite.pageException"})
+            result=app("timeline",config={"task":"browser","event":"BrowserFull.pageException"})
             by_kind={x["details"]["kind"]:x["details"] for x in result["entries"]}
             if not {"error","unhandledrejection"}<=by_kind.keys():
                 return None
@@ -525,7 +525,7 @@ def browser():
         true""")
         debug("Debugger.setPauseOnExceptions",state="uncaught")
         try:
-            debug("BrowserLite.schedule",script="let external=document.createElement('script');external.src='/error.js';document.body.appendChild(external)")
+            debug("BrowserFull.schedule",script="let external=document.createElement('script');external.src='/error.js';document.body.appendChild(external)")
             paused=(event("Debugger.paused")[-1])["details"]
             print("Exception pause",paused["reason"],str(paused.get("data"))[:320])
             assert paused["reason"]=="exception"
@@ -547,7 +547,7 @@ def browser():
         assert any(x["event"]=="Debugger.paused" and x["details"]==paused for x in observed)
         errors=[x for x in observed if x["event"]=="Runtime.exceptionThrown"]
         print("Native Runtime.exceptionThrown notifications",len(errors))
-        assert any(x["event"]=="BrowserLite.pageException" and "failFixture" in x["details"]["stack"] for x in observed)
+        assert any(x["event"]=="BrowserFull.pageException" and "failFixture" in x["details"]["stack"] for x in observed)
         assert app("timeline",config={"regex":"/xhr$","method":"GET","status":200})["entries"]
         debug("Debugger.disable")
         out=app("events_export",config={"task":"browser"})
@@ -567,7 +567,7 @@ def browser():
         target=exe.parent/"page.png"
         web("screenshot",path=str(target))
         assert target.read_bytes()[:4]==bytes([137,80,78,71])
-        observed=debug("BrowserLite.fingerprint")["result"]["value"]
+        observed=debug("BrowserFull.fingerprint")["result"]["value"]
         assert observed["cores"] and observed["canvas"].startswith("data:image/")
         return {k:observed.get(k) for k in ("platform","cores","viewport","timezone","gpu")}
     check("DOM, CSS, screenshot and observed fingerprint",inspect_dom)
@@ -596,7 +596,7 @@ def browser():
         try:
             bp=debug("Debugger.setBreakpointByUrl",url=base+"/page",lineNumber=9)
             assert bp["locations"],bp
-            debug("BrowserLite.schedule",script="runProbe()")
+            debug("BrowserFull.schedule",script="runProbe()")
             paused=eventually(lambda:next((x for x in reversed(event("Debugger.paused")) if bp["breakpointId"] in x["details"].get("hitBreakpoints",[])),None))
             source=debug("Debugger.getScriptSource",scriptId=paused["details"]["callFrames"][0]["location"]["scriptId"])
             assert "runProbe" in source["scriptSource"]
@@ -629,7 +629,7 @@ def browser():
             ("agent_browser_batch",dict(commands=[["stream","status"]])),
             ("agent_browser_set_viewport",dict(width=720,height=480)),
             ("agent_browser_batch",dict(commands=[["set","viewport","720","480"]])),
-            ("browserlite_debug",dict(method="Emulation.setDeviceMetricsOverride",
+            ("browserfull_debug",dict(method="Emulation.setDeviceMetricsOverride",
                                       params=dict(width=720,height=480,deviceScaleFactor=1,mobile=False))),
         ]:
             assert rpc("tools/call",dict(name=name,arguments=args)).get("isError"),name
@@ -647,7 +647,7 @@ def browser():
             raise AssertionError("concurrency quota not enforced")
         web("close")
         web("open",url=base+"/page",session=str(copy))
-        value=tool("browserlite_debug",session=str(copy),method="Runtime.evaluate",params={"expression":"localStorage.getItem('test')||document.cookie||'empty'"})
+        value=tool("browserfull_debug",session=str(copy),method="Runtime.evaluate",params={"expression":"localStorage.getItem('test')||document.cookie||'empty'"})
         assert value["result"]["value"]=="empty"
         web("close",session=str(copy))
         web("open",url=base+"/page")
@@ -675,7 +675,7 @@ def browser():
         for i in (a,b,a,b):
             session=str(i)
             def evaluate(expression):
-                result=tool("browserlite_debug",session=session,method="Runtime.evaluate",
+                result=tool("browserfull_debug",session=session,method="Runtime.evaluate",
                             params={"expression":expression,"returnByValue":True,"awaitPromise":True})
                 assert "exceptionDetails" not in result,result
                 return result["result"]["value"]
@@ -744,7 +744,7 @@ def transfer():
     app("record_start")
     web("open",url=base+"/page")
     def fast():
-        for endpoint,expected in (("/tiny-text","BrowserLite 快速响应".encode()),("/tiny-binary",bytes(range(256)))):
+        for endpoint,expected in (("/tiny-text","BrowserFull 快速响应".encode()),("/tiny-binary",bytes(range(256)))):
             assert js("fetch('%s').then(r=>r.arrayBuffer()).then(b=>b.byteLength)"%endpoint)==len(expected)
             def result():
                 return next((x for x in app("bodies",url=endpoint)["entries"] if x["kind"]=="response" and x["error"]!="capture pending or interrupted"),None)
@@ -847,7 +847,7 @@ def recovery():
     data=app("body",seq=seq,limit=MiB)
     assert base64.b64decode(data["base64"],validate=True)==sample*4
     web("open",url=base+"/page")
-    assert js("document.title")=="BrowserLite"
+    assert js("document.title")=="BrowserFull"
     app("record_stop")
     # Kill only the client on a second launch. Its daemon must reap the browser.
     proc.kill()
@@ -875,7 +875,7 @@ def interoperability():
         web("network_har_start")
         url=base+"/page?check=123"
         web("open",url=url)
-        assert js("document.title")=="BrowserLite"
+        assert js("document.title")=="BrowserFull"
         web("network_har_stop",path=str(target))
         parsed=HarParser(json.loads(target.read_text(encoding="utf8")))
         entry=next(x for x in parsed.har_data["entries"] if x["request"]["url"]==url)
@@ -896,7 +896,7 @@ def sustained():
         active=[]
         for i in range(60):
             web("open",url=base+"/page?iteration="+str(i))
-            assert js("document.title")=="BrowserLite"
+            assert js("document.title")=="BrowserFull"
             active.append(sum(p.memory_info().rss for p in tracked() if p.is_running())/MiB)
             time.sleep(1)
         start=time.monotonic()
@@ -947,7 +947,7 @@ def cycle():
 with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
     threading.Thread(target=server.serve_forever,daemon=True).start()
     base=f"http://127.0.0.1:{server.server_port}"
-    os.environ["BROWSERLITE_TEST_PORT"]=str(server.server_port)
+    os.environ["BROWSERFULL_TEST_PORT"]=str(server.server_port)
     # Only Windows components are visible via PATH to the app and its children.
     win=Path(os.environ["SystemRoot"])
     os.environ["PATH"]=os.pathsep.join(str(x) for x in (win/"System32",win,win/"System32/WindowsPowerShell/v1.0"))
@@ -956,7 +956,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1",0),Fixture) as server:
         import win32api
         import win32con
         import win32job
-        job=win32job.CreateJobObject(None,"BrowserLiteTest"+str(os.getpid()))
+        job=win32job.CreateJobObject(None,"BrowserFullTest"+str(os.getpid()))
         limits=win32job.QueryInformationJobObject(job,win32job.JobObjectExtendedLimitInformation)
         limits["BasicLimitInformation"]["LimitFlags"] |= (win32job.JOB_OBJECT_LIMIT_JOB_MEMORY |
             win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | win32job.JOB_OBJECT_LIMIT_AFFINITY)

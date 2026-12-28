@@ -479,10 +479,10 @@ async fn handle_ws_client(
                     return Err(reject);
                 }
                 resp.headers_mut()
-                    .insert("x-browserlite-adaptive", "1".parse().unwrap());
+                    .insert("x-browserfull-adaptive", "1".parse().unwrap());
                 preview = true;
                 resp.headers_mut()
-                    .insert("x-browserlite-preview", "1".parse().unwrap());
+                    .insert("x-browserfull-preview", "1".parse().unwrap());
             }
             Ok(resp)
         };

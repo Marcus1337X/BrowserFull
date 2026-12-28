@@ -35,7 +35,7 @@ for n in range((shard-1)*5+1,shard*5+1):
     report = (results/f"round-{n}.json").resolve()
     # Hard links keep the package immutable and avoid duplicating the embedded core.
     with tempfile.TemporaryDirectory(dir=source.parent,ignore_cleanup_errors=True) as tmp:
-        target = Path(tmp)/"BrowserLite.exe"
+        target = Path(tmp)/"BrowserFull.exe"
         os.link(source/target.name,target)
         for lib in ("react","react-dom"):
             relative = Path("node_modules")/lib/"umd"/(lib+".production.min.js")

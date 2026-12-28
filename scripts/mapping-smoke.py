@@ -1,4 +1,4 @@
-"""Exercise URL mapping through the packaged BrowserLite MCP tool boundary."""
+"""Exercise URL mapping through the packaged BrowserFull MCP tool boundary."""
 import atexit
 import base64
 import http.server
@@ -136,7 +136,7 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
     threading.Thread(target=second.serve_forever, daemon=True).start()
     first_origin = f"http://a.shop.localhost:{first.server_port}"
     second_origin = f"http://b.shop.localhost:{second.server_port}"
-    env = dict(os.environ, BROWSERLITE_TEST_PORT=str(first.server_port))
+    env = dict(os.environ, BROWSERFULL_TEST_PORT=str(first.server_port))
     with tempfile.TemporaryDirectory(prefix="browserfull-mapping-") as temporary:
         mcp = subprocess.Popen([exe, "--mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, encoding="utf-8", env=env)
@@ -186,7 +186,7 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
 
         atexit.register(cleanup)
 
-        created = json_text(call("browserlite", action="create", config={"capture": True}))
+        created = json_text(call("browserfull", action="create", config={"capture": True}))
         assert isinstance(created, dict) and created.get("id"), created
         session = str(created["id"])
         pictures = {"agent_browser_screenshot", "agent_browser_diff_screenshot"}
@@ -356,7 +356,7 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         result = call("agent_browser_cookies_set", session=session, name="secure_only", value="1",
                       url=secure_url, httpOnly=True, secure=True, sameSite="Strict")
         assert not result.get("isError"), result
-        secure = json_text(call("browserlite_debug", method="Network.getCookies", session=session,
+        secure = json_text(call("browserfull_debug", method="Network.getCookies", session=session,
                                 params={"urls": [secure_url]}))
         item = next(c for c in secure["cookies"] if c["name"] == "secure_only")
         assert item["secure"] and item["httpOnly"] and item["sameSite"] == "Strict", item
@@ -365,7 +365,7 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         cookie_file.write_text(json.dumps([dict(item, name="from_file", value="fixture")]), encoding="utf8")
         imported = call("agent_browser_cookies_set_curl", session=session, file=str(cookie_file))
         assert not imported.get("isError"), imported
-        restored = json_text(call("browserlite_debug", method="Network.getCookies", session=session,
+        restored = json_text(call("browserfull_debug", method="Network.getCookies", session=session,
                                   params={"urls": [secure_url]}))
         loaded = next(c for c in restored["cookies"] if c["name"] == "from_file")
         for key in ("domain", "secure", "httpOnly", "sameSite", "path", "session"):
@@ -376,7 +376,7 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         assert any("sid=mapping-test" in headers.get("Cookie", "")
                    for _, headers, _ in observed), observed
 
-        assert not call("browserlite", action="record_start", id=int(session)).get("isError")
+        assert not call("browserfull", action="record_start", id=int(session)).get("isError")
         har = Path(temporary) / "mapping.har"
         assert not call("agent_browser_network_har_start", session=session).get("isError")
         assert not call("agent_browser_open", session=session, url=alias).get("isError")
@@ -392,7 +392,7 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         # Wait for the recorder to drain the loadingFinished event after the page consumed the response.
         deadline = time.monotonic() + 12
         while time.monotonic() < deadline:
-            records = json_text(call("browserlite", action="bodies", id=int(session), url="/echo"))
+            records = json_text(call("browserfull", action="bodies", id=int(session), url="/echo"))
             if any(row["kind"] == "response" and row["complete"] for row in records["entries"]):
                 break
             time.sleep(.2)
@@ -424,26 +424,26 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         assert any(e["request"]["url"] == alias for e in entries)
         assert any(e["request"]["url"].endswith("/echo") for e in entries)
 
-        assert not call("browserlite", action="record_stop", id=int(session)).get("isError")
-        log = call("browserlite", action="log", id=int(session))
+        assert not call("browserfull", action="record_stop", id=int(session)).get("isError")
+        log = call("browserfull", action="log", id=int(session))
         check_probe(json_text(log))
-        timeline = json_text(call("browserlite", action="timeline", id=int(session)))
+        timeline = json_text(call("browserfull", action="timeline", id=int(session)))
         assert isinstance(timeline, dict) and timeline.get("entries"), timeline
         check_probe(timeline)
         assert first_origin not in json.dumps(timeline, ensure_ascii=False), timeline
         assert second_origin not in json.dumps(timeline, ensure_ascii=False), timeline
-        event_export = json_text(call("browserlite", action="events_export", id=int(session)))
+        event_export = json_text(call("browserfull", action="events_export", id=int(session)))
         events = json.loads(Path(event_export["file"]).read_text(encoding="utf8"))
         assert len(events) == event_export["count"]
         check_probe(events)
         assert any(event["url"] == alias and event["status"] == 302 for event in events)
         assert not any(first_origin in str(e) or second_origin in str(e) for e in events)
 
-        bodies = json_text(call("browserlite", action="bodies", id=int(session)))
+        bodies = json_text(call("browserfull", action="bodies", id=int(session)))
         assert isinstance(bodies, dict), bodies
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
-            bodies = json_text(call("browserlite", action="bodies", id=int(session)))
+            bodies = json_text(call("browserfull", action="bodies", id=int(session)))
             records = [row for row in bodies.get("entries", [])
                        if row.get("url", "").endswith("/echo") and row.get("complete")]
             if {row.get("kind") for row in records} >= {"request", "response"}:
@@ -452,20 +452,20 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
         assert {row.get("kind") for row in records} >= {"request", "response"}, bodies
         request_row = next(row for row in records if row["kind"] == "request")
         response_row = next(row for row in records if row["kind"] == "response")
-        matching = json_text(call("browserlite", action="bodies", id=int(session), url=response_row["url"]))
+        matching = json_text(call("browserfull", action="bodies", id=int(session), url=response_row["url"]))
         assert response_row in matching["entries"]
-        request_body = json_text(call("browserlite", action="body", id=int(session),
+        request_body = json_text(call("browserfull", action="body", id=int(session),
                                       seq=request_row["seq"]))
         assert isinstance(request_body, dict) and request_body.get("complete"), request_body
         form = parse_qs(base64.b64decode(request_body["base64"]).decode("utf-8"))
         assert second_origin not in json.dumps(form), form
         assert "127.0.0.1:" in json.dumps(form), form
-        body = json_text(call("browserlite", action="body", id=int(session),
+        body = json_text(call("browserfull", action="body", id=int(session),
                               seq=response_row["seq"]))
         assert isinstance(body, dict) and body.get("complete"), body
         decoded = base64.b64decode(body["base64"]).decode("utf-8")
         assert second_origin not in decoded and "127.0.0.1:" in decoded, decoded
-        body_export = json_text(call("browserlite", action="body_export", id=int(session),
+        body_export = json_text(call("browserfull", action="body_export", id=int(session),
                                      seq=response_row["seq"], config={"pretty": False}))
         assert isinstance(body_export, dict), body_export
         export_path = Path(body_export["path"])
@@ -475,10 +475,10 @@ with Server(("127.0.0.1", 0), Site) as first, Server(("127.0.0.1", 0), Site) as 
 
         print("virtual URL restoration, redirect, new-origin allocation, allowlist, Cookie, HAR, event and body export passed")
         assert not call("agent_browser_close", session=session).get("isError")
-        assert not call("browserlite", action="clear_records", id=int(session)).get("isError")
+        assert not call("browserfull", action="clear_records", id=int(session)).get("isError")
         # A newly created (not copied) environment must accept the same global
         # entry but cannot resolve another environment's discovered port.
-        session = str(json_text(call("browserlite", action="create"))["id"])
+        session = str(json_text(call("browserfull", action="create"))["id"])
         with sqlite3.connect(db) as conn:
             conn.execute("INSERT INTO keyword_settings VALUES(1)")
         private = call("agent_browser_open", session=session, url=second_alias)

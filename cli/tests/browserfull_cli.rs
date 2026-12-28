@@ -1,8 +1,8 @@
 use std::process::Command;
 
 #[test]
-fn browserlite_rejects_removed_entry_points_even_in_compatibility_builds() {
-    let bin = env!("CARGO_BIN_EXE_BrowserLite");
+fn browserfull_rejects_removed_entry_points_even_in_compatibility_builds() {
+    let bin = env!("CARGO_BIN_EXE_BrowserFull");
     for args in [
         &["mcp", "call", "agent_browser_stream_status"][..],
         &["dashboard", "status"],

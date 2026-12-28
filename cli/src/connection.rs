@@ -245,7 +245,7 @@ pub fn is_agent_browser_process(pid: u32) -> bool {
     path.and_then(|p| {
         p.rsplit(['/', '\\']).next().map(|n| {
             n.to_ascii_lowercase().starts_with("agent-browser")
-                || n.eq_ignore_ascii_case("BrowserLite.exe")
+                || n.eq_ignore_ascii_case("BrowserFull.exe")
         })
     })
     .unwrap_or(false)

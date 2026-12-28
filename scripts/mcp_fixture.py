@@ -1,4 +1,4 @@
-"""Small loopback fixture for manual BrowserLite MCP checks. No browser automation."""
+"""Small loopback fixture for manual BrowserFull MCP checks. No browser automation."""
 import base64
 import hashlib
 import json
@@ -6,8 +6,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-PAGE = """<!doctype html><html lang="en"><meta charset=utf-8><title>BrowserLite Lab</title>
-<link rel="icon" href="data:,"><h1>BrowserLite Lab</h1>
+PAGE = """<!doctype html><html lang="en"><meta charset=utf-8><title>BrowserFull Lab</title>
+<link rel="icon" href="data:,"><h1>BrowserFull Lab</h1>
 <label>Name <input id="name" placeholder="Name"></label>
 <button id="go" onclick="this.textContent='Done'" ondblclick="this.textContent='Twice'">Run</button>
 <label>Flag<input type=checkbox id=flag></label><select id=pick aria-label=Choice><option>A</option><option>B</option></select>

@@ -10,7 +10,7 @@ from pathlib import Path
 from mcp_fixture import Fixture
 
 
-TEXT = "BrowserLite 中文".encode() * 1024
+TEXT = "BrowserFull 中文".encode() * 1024
 COMPRESSED = gzip.compress(TEXT, mtime=0)
 BINARY = bytes(range(256)) * 32768
 
@@ -62,7 +62,7 @@ class NetworkFixture(Fixture):
 def run(web, js, call, check, ident, base, root):
     def app(action, **args):
         args.setdefault("id", ident)
-        return call("browserlite", action=action, **args)
+        return call("browserfull", action=action, **args)
 
     def pages(action, **args):
         items = []

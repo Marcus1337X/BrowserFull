@@ -82,7 +82,7 @@ jobs:
           restore-keys: |
             release-msvc-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
             release-msvc-
-      - name: Build BrowserLite
+      - name: Build BrowserFull
         shell: pwsh
         env:
           QUICK: ${{ github.event_name == 'workflow_dispatch' && !inputs.full }}
@@ -92,7 +92,7 @@ jobs:
             # Only reduce optimization for the application. Reuse release dependencies.
             $options = @('--config', 'profile.release.package.agent-browser.opt-level=1')
           }
-          cargo build --locked --release --bin BrowserLite --target x86_64-pc-windows-msvc @options
+          cargo build --locked --release --bin BrowserFull --target x86_64-pc-windows-msvc @options
       - name: Package iteration build on this runner
         if: github.event_name == 'workflow_dispatch' && !inputs.full
         uses: ./.github/actions/windows-package
@@ -107,7 +107,7 @@ jobs:
         if: github.event_name == 'push' || inputs.full
         with:
           name: compiled-exe
-          path: target/x86_64-pc-windows-msvc/release/BrowserLite.exe
+          path: target/x86_64-pc-windows-msvc/release/BrowserFull.exe
           retention-days: 1
           if-no-files-found: error
   package:

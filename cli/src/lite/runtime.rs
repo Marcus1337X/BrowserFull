@@ -6,8 +6,8 @@ pub fn launch_configured() -> bool {
     OPTIONS.with(|opts| !opts.borrow().is_empty())
 }
 pub fn configure(cmd: &mut Command) {
-    cmd.env_remove("BROWSERLITE_FOLD_LOCATOR")
-        .env_remove("BROWSERLITE_SOCKS_ENV")
+    cmd.env_remove("BROWSERFULL_FOLD_LOCATOR")
+        .env_remove("BROWSERFULL_SOCKS_ENV")
         .env_remove("AGENT_BROWSER_PROXY_USERNAME")
         .env_remove("AGENT_BROWSER_PROXY_PASSWORD");
     OPTIONS.with(|v| {
@@ -81,8 +81,8 @@ fn launch(c: &Connection, id: i64, cfg: &Value, owner: u32) -> Result<()> {
             download.display().to_string(),
         ),
         ("AGENT_BROWSER_ENABLE".into(), "react-devtools".into()),
-        ("BROWSERLITE_KERNEL".into(), v.to_owned()),
-        ("BROWSERLITE_OWNER".into(), owner.to_string()),
+        ("BROWSERFULL_KERNEL".into(), v.to_owned()),
+        ("BROWSERFULL_OWNER".into(), owner.to_string()),
         ("AGENT_BROWSER_SESSION".into(), id.to_string()),
         (
             "AGENT_BROWSER_EXECUTABLE_PATH".into(),
@@ -97,7 +97,7 @@ fn launch(c: &Connection, id: i64, cfg: &Value, owner: u32) -> Result<()> {
         ),
         ("AGENT_BROWSER_ARGS".into(), flags.join(",")),
     ];
-    opts.push(("BROWSERLITE_ENV".into(), id.to_string()));
+    opts.push(("BROWSERFULL_ENV".into(), id.to_string()));
     if c.query_row("SELECT enabled FROM recording WHERE env=?", [id], |r| {
         r.get::<_, bool>(0)
     })
@@ -105,13 +105,13 @@ fn launch(c: &Connection, id: i64, cfg: &Value, owner: u32) -> Result<()> {
     .unwrap_or(cfg["capture"] == true)
     {
         fs::create_dir_all(dir.join("bodies"))?;
-        opts.push(("BROWSERLITE_CAPTURE".into(), id.to_string()));
+        opts.push(("BROWSERFULL_CAPTURE".into(), id.to_string()));
     }
     if !cfg["proxy"].is_null() {
         let address = proxy::Address::parse(cfg["proxy"].as_str().ok_or("请检查代理格式")?)?;
         opts.push(("AGENT_BROWSER_PROXY".into(), address.server()?));
         if address.needs_relay() {
-            opts.push(("BROWSERLITE_SOCKS_ENV".into(), id.to_string()));
+            opts.push(("BROWSERFULL_SOCKS_ENV".into(), id.to_string()));
         } else if !address.user.is_empty() {
             opts.push(("AGENT_BROWSER_PROXY_USERNAME".into(), address.user));
             opts.push(("AGENT_BROWSER_PROXY_PASSWORD".into(), address.password));
@@ -227,7 +227,7 @@ fn invoke_inner(
     let name = params["name"].as_str().ok_or("missing tool")?;
     let a = &params["arguments"];
     check_tool(c, name, a)?;
-    if name == "browserlite" {
+    if name == "browserfull" {
         let data = match a["action"].as_str() {
             Some("create") => {
                 let (id, report) = provision::create(c, &a["config"])?;
@@ -263,7 +263,7 @@ fn invoke_inner(
         }
     }
     // Network checks happen before the SQLite write transaction.
-    let verified = if name == "browserlite" {
+    let verified = if name == "browserfull" {
         provision::prepare_proxy(c, a)?
     } else {
         None
@@ -285,7 +285,7 @@ fn invoke_inner(
     }
     let id;
     let mut logged_args = None;
-    let result = if name == "browserlite" {
+    let result = if name == "browserfull" {
         let mut query;
         let input = if a["action"] == "bodies" && a["url"].is_string() {
             let (env, _) = select(&tx, a)?.ok_or("环境不存在")?;
@@ -392,7 +392,7 @@ fn invoke_inner(
         if fold_locator {
             OPTIONS.with(|v| {
                 v.borrow_mut()
-                    .push(("BROWSERLITE_FOLD_LOCATOR".into(), "1".into()))
+                    .push(("BROWSERFULL_FOLD_LOCATOR".into(), "1".into()))
             });
         }
         if let Err(err) = tx.commit() {
@@ -402,7 +402,7 @@ fn invoke_inner(
         if let Some(obj) = p["arguments"].as_object_mut() {
             obj.remove("session");
         }
-        let mut value = if name == "browserlite_debug" {
+        let mut value = if name == "browserfull_debug" {
             match debug::invoke(n, &p["arguments"]) {
                 Ok(v) => response(v, false),
                 Err(e) => response(json!(e.to_string()), true),
@@ -410,7 +410,7 @@ fn invoke_inner(
         } else {
             call(&p).unwrap_or_else(|e| response(json!(e), true))
         };
-        if name == "browserlite_debug" && value["isError"] != true {
+        if name == "browserfull_debug" && value["isError"] != true {
             match a["method"].as_str() {
                 Some("Debugger.enable") => {
                     c.execute("INSERT OR IGNORE INTO debugging VALUES(?)", [n])?;
@@ -429,7 +429,7 @@ fn invoke_inner(
             )?;
         }
         if name == "agent_browser_open" && value["isError"] != true {
-            let result = debug::invoke(n, &json!({"method":"BrowserLite.summary"}));
+            let result = debug::invoke(n, &json!({"method":"BrowserFull.summary"}));
             let fields = result.as_ref().ok().map(|v| &v["result"]["value"]);
             if let Some(fields) = fields.filter(|v| provision::validate_fields(v).is_ok()) {
                 c.execute("UPDATE exit_info SET report=json_set(report,'$.observed',json(?),'$.observedAt',datetime('now','localtime')) WHERE env=? AND EXISTS(SELECT 1 FROM env e WHERE e.id=exit_info.env AND e.active=e.cfg)",
@@ -449,7 +449,7 @@ fn invoke_inner(
             filters.outbound(&tx, n, &mut args)?;
             filters.outbound(&tx, n, &mut value)?;
             if filters.domains {
-                value["_meta"]["browserlite/virtualOrigins"] = json!(true);
+                value["_meta"]["browserfull/virtualOrigins"] = json!(true);
             }
             tx.commit()?;
             logged_args = Some(args);
@@ -465,7 +465,7 @@ fn invoke_inner(
         value
     };
     if !name.starts_with("agent_browser_clipboard_")
-        && (name != "browserlite"
+        && (name != "browserfull"
             || !matches!(
                 a["action"].as_str(),
                 Some("log" | "list" | "body" | "bodies" | "timeline" | "events_export" | "delete")
@@ -476,14 +476,14 @@ fn invoke_inner(
             params![
                 id,
                 name,
-                if name == "browserlite" && a["config"].get("proxy").is_some() {
+                if name == "browserfull" && a["config"].get("proxy").is_some() {
                     let mut args = logged_args.as_ref().unwrap_or(a).clone();
                     args["config"]["proxy"] = json!("[已隐藏]");
                     args.to_string()
                 } else {
                     logged_args.as_ref().unwrap_or(a).to_string()
                 },
-                if name == "browserlite" {
+                if name == "browserfull" {
                     response(json!({"id":id,"action":a["action"]}), false).to_string()
                 } else {
                     result.to_string()
@@ -502,7 +502,7 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
         let _ = READY.set(());
     }
     let mut c = db(&root())?;
-    if p["name"] == "browserlite" && p["arguments"]["action"] == "network_test" {
+    if p["name"] == "browserfull" && p["arguments"]["action"] == "network_test" {
         let Some((id, _)) = select(&c, &p["arguments"])? else {
             return Err("环境不存在".into());
         };
@@ -538,7 +538,7 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
         tx.commit()?;
         return Ok(response(data, false));
     }
-    if p["name"] == "browserlite" && p["arguments"]["action"] == "restart" {
+    if p["name"] == "browserfull" && p["arguments"]["action"] == "restart" {
         let a = &p["arguments"];
         let Some((id, _)) = select(&c, a)? else {
             return Err("环境不存在".into());
@@ -557,7 +557,7 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
             call,
         );
     }
-    if p["name"] == "browserlite" && p["arguments"]["action"] == "replay" {
+    if p["name"] == "browserfull" && p["arguments"]["action"] == "replay" {
         let mut out = vec![];
         let args = &p["arguments"];
         if let Some(name) = args["name"].as_str() {
@@ -567,8 +567,12 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
                 params![id, name],
                 |r| r.get(0),
             )?;
-            let steps: Vec<Value> = serde_json::from_str(&data)?;
-            for step in &steps {
+            let mut steps: Vec<Value> = serde_json::from_str(&data)?;
+            for step in &mut steps {
+                if step["name"] == "browserlite_debug" {
+                    *step =
+                        events::stored_step("browserlite_debug".into(), step["arguments"].take());
+                }
                 let tool = step["name"].as_str().ok_or("invalid flow step")?;
                 check_tool(&c, tool, &step["arguments"])?;
             }
@@ -588,19 +592,19 @@ fn execute(p: &Value, call: &Call<'_>) -> Result<Value> {
         for seq in args["steps"].as_array().ok_or("steps required")? {
             let (name, s): (String, String) = c
                 .query_row(
-                    "SELECT tool,args FROM log WHERE seq=? AND id=? AND tool!='browserlite'",
+                    "SELECT tool,args FROM log WHERE seq=? AND id=? AND tool NOT IN ('browserfull','browserlite')",
                     params![seq.as_i64().ok_or("invalid step")?, id],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?
                 .ok_or("step is not part of this environment")?;
-            let args: Value = serde_json::from_str(&s)?;
-            check_tool(&c, &name, &args)?;
-            selected.push((seq, name, args));
+            let step = events::stored_step(name, serde_json::from_str(&s)?);
+            check_tool(&c, step["name"].as_str().unwrap(), &step["arguments"])?;
+            selected.push((seq, step));
         }
-        for (seq, name, mut a) in selected {
-            a["session"] = json!(id.to_string());
-            let r = invoke(&mut c, &json!({"name":name,"arguments":a}), call)?;
+        for (seq, mut step) in selected {
+            step["arguments"]["session"] = json!(id.to_string());
+            let r = invoke(&mut c, &step, call)?;
             let failed = r["isError"] == true;
             out.push(json!({"step":seq,"result":r}));
             if failed {
@@ -618,7 +622,7 @@ pub fn dispatch(p: &Value, call: impl Fn(&Value) -> std::result::Result<Value, S
             let mut c = db(&root())?;
             let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let args = &p["arguments"];
-            let target = if p["name"] == "browserlite" {
+            let target = if p["name"] == "browserfull" {
                 args.clone()
             } else if args.get("session").is_some() {
                 json!({"session":args["session"]})
@@ -661,14 +665,14 @@ pub fn mark_connected() -> Result<()> {
     Ok(())
 }
 pub fn holds_session(session: &str) -> bool {
-    if env::var_os("BROWSERLITE_ENV").is_none() {
+    if env::var_os("BROWSERFULL_ENV").is_none() {
         return false;
     }
     let Ok(c) = db(&root()) else { return false };
     c.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE env=?1 UNION ALL SELECT 1 FROM debugging WHERE env=?1 UNION ALL SELECT 1 FROM recording WHERE env=?1 AND enabled=1 UNION ALL SELECT 1 FROM env WHERE id=?1 AND json_extract(active,'$.capture')=1 AND NOT EXISTS(SELECT 1 FROM recording WHERE env=?1))",[session],|r|r.get(0)).unwrap_or(false)
 }
 pub fn daemon_exit(session: &str) {
-    if let Ok(owner) = env::var("BROWSERLITE_OWNER") {
+    if let Ok(owner) = env::var("BROWSERFULL_OWNER") {
         if let Ok(c) = db(&root()) {
             let _ = c.execute(
                 "UPDATE env SET owner=NULL,active=NULL WHERE id=? AND owner=?",
@@ -736,7 +740,7 @@ pub fn monitor_status(selected: Option<i64>) -> Result<Value> {
         return Ok(v);
     }
     let mut recent = c.prepare(
-        "SELECT id,max(at) FROM log WHERE id IS NOT NULL AND tool!='browserlite' GROUP BY id",
+        "SELECT id,max(at) FROM log WHERE id IS NOT NULL AND tool NOT IN ('browserfull','browserlite') GROUP BY id",
     )?;
     let times = recent
         .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?

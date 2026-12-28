@@ -1,4 +1,4 @@
-"""Run only on the hosted Windows runner with the staged BrowserLite.exe."""
+"""Run only on the hosted Windows runner with the staged BrowserFull.exe."""
 import http.server
 import json
 import os
@@ -25,7 +25,7 @@ class Page(http.server.BaseHTTPRequestHandler):
             return
         self.send_header("Content-Type", "text/html")
         self.end_headers()
-        self.wfile.write(b"<title>BrowserLiteFixture</title><button>Ready</button>")
+        self.wfile.write(b"<title>BrowserFullFixture</title><button>Ready</button>")
 
 
 def check_har(path):
@@ -99,12 +99,12 @@ def check_socks(exit_port):
             conn.execute("INSERT INTO virtual_enabled VALUES(0)")
         alias = "http://127.0.0.1:52111/"
         calls = [
-            ("browserlite", dict(action="proxy_test", config={"proxy": endpoint.replace("p%40ss", "wrong")})),
-            ("browserlite", dict(action="edit", config={"proxy": endpoint})),
+            ("browserfull", dict(action="proxy_test", config={"proxy": endpoint.replace("p%40ss", "wrong")})),
+            ("browserfull", dict(action="edit", config={"proxy": endpoint})),
             ("agent_browser_open", dict(url=alias)),
             ("agent_browser_get_text", dict(selector="body")),
             ("agent_browser_close", {}),
-            ("browserlite", dict(action="edit", config={"proxy": None})),
+            ("browserfull", dict(action="edit", config={"proxy": None})),
             ("agent_browser_open", dict(url=alias, allowedDomains=["127.0.0.1"])),
             ("agent_browser_open", dict(url="http://127.0.0.1:52112/")),
             ("agent_browser_open", dict(url=alias.replace("http:", "ws:"))),
@@ -113,7 +113,7 @@ def check_socks(exit_port):
                                  params=dict(name=n, arguments=a))) for i, (n, a) in enumerate(calls)]
         try:
             result = subprocess.run([exe, "--mcp"], input="\n".join(lines)+"\n",
-                                    env=dict(os.environ, BROWSERLITE_TEST_PORT=str(exit_port)),
+                                    env=dict(os.environ, BROWSERFULL_TEST_PORT=str(exit_port)),
                                     capture_output=True, encoding="utf-8", timeout=90, check=True)
             responses = [json.loads(line) for line in result.stdout.splitlines()]
             assert len(responses) == len(calls)
@@ -151,33 +151,33 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
     url = f"http://127.0.0.1:{server.server_port}/"
     har = exe.parent / "data" / "mcp.har"
     commands = [
-        ("browserlite", dict(action="list")),
+        ("browserfull", dict(action="list")),
         ("agent_browser_state_list", {}),
         ("agent_browser_open", dict(url="about:blank")),
         ("agent_browser_network_har_start", {}),
         ("agent_browser_open", dict(url=url)),
         ("agent_browser_snapshot", {}),
         ("agent_browser_network_har_stop", dict(path=str(har))),
-        ("browserlite_debug", dict(method="Runtime.evaluate",
+        ("browserfull_debug", dict(method="Runtime.evaluate",
                                    params=dict(expression=PIXEL_TEST, returnByValue=True))),
-        ("browserlite", dict(action="status")),
-        ("browserlite", dict(action="network_refresh")),
-        ("browserlite", dict(action="fingerprint_refresh")),
+        ("browserfull", dict(action="status")),
+        ("browserfull", dict(action="network_refresh")),
+        ("browserfull", dict(action="fingerprint_refresh")),
         ("agent_browser_element", dict(action="text", selector="body")),
         ("agent_browser_get_text", dict(selector="body")),
         ("agent_browser_navigation", dict(action="invalid")),
         ("agent_browser_close", {}),
-        ("browserlite", dict(action="proxy_parse", config={"proxy":"localhost:3128"})),
-        ("browserlite", dict(action="proxy_test", config={"proxy":url})),
-        ("browserlite", dict(action="network_refresh")),
-        ("browserlite", dict(action="regenerate")),
-        ("browserlite", dict(action="list")),
+        ("browserfull", dict(action="proxy_parse", config={"proxy":"localhost:3128"})),
+        ("browserfull", dict(action="proxy_test", config={"proxy":url})),
+        ("browserfull", dict(action="network_refresh")),
+        ("browserfull", dict(action="regenerate")),
+        ("browserfull", dict(action="list")),
     ]
     lines = [json.dumps(dict(jsonrpc="2.0", id=i, method="tools/call",
                              params=dict(name=name, arguments=args)))
              for i, (name, args) in enumerate(commands, 1)]
     result = subprocess.run([exe, "--mcp"], input="\n".join(lines)+"\n",
-                            env=dict(os.environ, BROWSERLITE_TEST_PORT=str(server.server_port)),
+                            env=dict(os.environ, BROWSERFULL_TEST_PORT=str(server.server_port)),
                             capture_output=True, encoding="utf-8", timeout=180, check=True)
     replies = [json.loads(line) for line in result.stdout.splitlines()]
     assert len(replies) == len(commands), result.stderr

@@ -363,7 +363,7 @@ async fn read_blob(
     let id = &event.params["requestId"];
     loop {
         let pos = body.progress.bytes;
-        let js = format!("window.__browserLiteUploads?.({key},{id},{pos})");
+        let js = format!("window.__browserFullUploads?.({key},{id},{pos})");
         let reply = client
             .send_command(
                 "Runtime.evaluate",
@@ -390,7 +390,7 @@ async fn read_blob(
     }
 }
 pub fn attach(client: &Arc<CdpClient>) {
-    let Some(id) = env::var("BROWSERLITE_ENV")
+    let Some(id) = env::var("BROWSERFULL_ENV")
         .ok()
         .and_then(|s| s.parse::<i64>().ok())
     else {
@@ -424,7 +424,7 @@ pub fn attach(client: &Arc<CdpClient>) {
     ]);
     let weak = Arc::downgrade(client);
     let session = uuid::Uuid::new_v4().to_string();
-    let default = env::var_os("BROWSERLITE_CAPTURE").is_some();
+    let default = env::var_os("BROWSERFULL_CAPTURE").is_some();
     tokio::spawn(async move {
         let dir = root().join("bodies");
         let Ok(c) = db(&root()) else { return };
@@ -444,7 +444,7 @@ pub fn attach(client: &Arc<CdpClient>) {
                 let _=c.execute("INSERT INTO log(id,tool,args,result) VALUES(?,'capture','{}','{\"error\":\"CDP queue overflow\"}')",[id]);
             }
             if event.method == "Runtime.bindingCalled" {
-                if event.params["name"] != "__browserLitePageError" {
+                if event.params["name"] != "__browserFullPageError" {
                     continue;
                 }
                 let Some(payload) = event.params["payload"].as_str() else {
@@ -462,7 +462,7 @@ pub fn attach(client: &Arc<CdpClient>) {
                     continue;
                 }
                 details["executionContextId"] = event.params["executionContextId"].clone();
-                event.method = "BrowserLite.pageException".into();
+                event.method = "BrowserFull.pageException".into();
                 event.params = details;
             }
             let p = &event.params;

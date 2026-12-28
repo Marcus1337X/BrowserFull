@@ -10,7 +10,7 @@ const SERVICE: &str = "https://ipwho.is/";
 type Outcome<T> = std::result::Result<T, String>;
 pub(super) fn endpoint() -> String {
     // The hosted acceptance fixture is confined to a numeric loopback port.
-    match env::var("BROWSERLITE_TEST_PORT")
+    match env::var("BROWSERFULL_TEST_PORT")
         .ok()
         .and_then(|s| s.parse::<u16>().ok())
     {
@@ -153,7 +153,7 @@ pub(crate) async fn refresh(client: &CdpClient, sid: &str) -> Outcome<Value> {
 }
 
 pub async fn configure(client: &CdpClient, sid: &str, headless: bool) {
-    let Some(id) = env::var("BROWSERLITE_ENV")
+    let Some(id) = env::var("BROWSERFULL_ENV")
         .ok()
         .and_then(|x| x.parse::<i64>().ok())
     else {

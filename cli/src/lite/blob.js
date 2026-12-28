@@ -1,7 +1,7 @@
 (() => {
   // CDP omits file-backed upload bytes. Retain only immutable Blob objects,
   // never file paths, and read one bounded slice per request from the daemon.
-  if (window.__browserLiteUploads) return;
+  if (window.__browserFullUploads) return;
   const pending = new Map(), active = new Map();
   function remember(url, method, body) {
     if (!(body instanceof Blob) || !body.size) return;
@@ -35,7 +35,7 @@
     if (req) try { remember(req.url,req.method,body); } catch {}
     return result;
   };
-  Object.defineProperty(window,'__browserLiteUploads',{value:async (key,id,pos) => {
+  Object.defineProperty(window,'__browserFullUploads',{value:async (key,id,pos) => {
     if (pos === 0) {
       const list = pending.get(key);
       if (!list || list.length !== 1) return null;

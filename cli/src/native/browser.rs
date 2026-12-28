@@ -1799,12 +1799,12 @@ impl BrowserManager {
         self.client
             .send_command_no_params("Network.enable", Some(session_id))
             .await?;
-        if std::env::var_os("BROWSERLITE_ENV").is_some() {
+        if std::env::var_os("BROWSERFULL_ENV").is_some() {
             crate::lite::locale::configure(&self.client, session_id, self.headless).await;
             self.client
                 .send_command(
                     "Runtime.addBinding",
-                    Some(json!({"name":"__browserLitePageError"})),
+                    Some(json!({"name":"__browserFullPageError"})),
                     Some(session_id),
                 )
                 .await?;
@@ -1816,7 +1816,7 @@ impl BrowserManager {
                 )
                 .await?;
         }
-        if std::env::var_os("BROWSERLITE_CAPTURE").is_some() {
+        if std::env::var_os("BROWSERFULL_CAPTURE").is_some() {
             self.client
                 .send_command(
                     "Page.addScriptToEvaluateOnNewDocument",

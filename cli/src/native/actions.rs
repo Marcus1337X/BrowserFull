@@ -14445,7 +14445,7 @@ async fn download_to_path(cmd: &Value, state: &mut DaemonState) -> Result<Value,
 
     // Managed Chromix already saves to its own configured directory. Keep
     // Chromium on that normal path; only Rust handles the canonical destination.
-    let managed = std::env::var_os("BROWSERLITE_ENV").is_some() && mgr.download_path.is_some();
+    let managed = std::env::var_os("BROWSERFULL_ENV").is_some() && mgr.download_path.is_some();
     if !managed {
         mgr.set_download_behavior(download_dir_str).await?;
     }
@@ -15554,7 +15554,7 @@ async fn handle_clipboard(cmd: &Value, state: &mut DaemonState) -> Result<Value,
 
     // Managed environments exchange plain text only inside their own daemon.
     // Never grant a page permission to read the desktop clipboard.
-    if std::env::var_os("BROWSERLITE_ENV").is_some() {
+    if std::env::var_os("BROWSERFULL_ENV").is_some() {
         return match action {
             "write" => {
                 let text = cmd["text"]
@@ -21480,7 +21480,7 @@ fn take_confirmation(cmd: &Value, state: &mut DaemonState) -> Result<PendingConf
         .pending_confirmation
         .as_ref()
         .ok_or("No pending confirmation")?;
-    if std::env::var_os("BROWSERLITE_ENV").is_some() {
+    if std::env::var_os("BROWSERFULL_ENV").is_some() {
         let requested = cmd["confirmationId"]
             .as_str()
             .ok_or("Missing confirmation ID")?;

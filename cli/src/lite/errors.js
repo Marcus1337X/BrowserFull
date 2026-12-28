@@ -1,5 +1,5 @@
 (() => {
-  const report = window.__browserLitePageError;
+  const report = window.__browserFullPageError;
   if (typeof report !== 'function') return;
   const send = (kind, reason, message, url, line, column) => {
     try {

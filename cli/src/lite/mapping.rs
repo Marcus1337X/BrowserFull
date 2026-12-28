@@ -367,7 +367,7 @@ pub(crate) fn restore_cookie_file(
 fn with_active_mapping(
     f: impl FnOnce(&Connection, i64) -> Result<()>,
 ) -> std::result::Result<(), String> {
-    let Some(env) = env::var_os("BROWSERLITE_ENV") else {
+    let Some(env) = env::var_os("BROWSERFULL_ENV") else {
         return Ok(());
     };
     let id = env

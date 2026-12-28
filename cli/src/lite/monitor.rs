@@ -139,12 +139,12 @@ fn commands(ui: &Monitor, path: &str, states: &[bool; 3]) {
     let path = executable_path(path);
     ui.set_clients(model(
         [
-            ("Codex", "codex mcp add BrowserLite --"),
+            ("Codex", "codex mcp add BrowserFull --"),
             (
                 "Claude Code",
-                "claude mcp add --scope user --transport stdio BrowserLite --",
+                "claude mcp add --scope user --transport stdio BrowserFull --",
             ),
-            ("Antigravity", "agy mcp add BrowserLite --"),
+            ("Antigravity", "agy mcp add BrowserFull --"),
         ]
         .into_iter()
         .enumerate()
@@ -383,7 +383,7 @@ fn store(mut a: Value, expected: [u8; 32]) -> Result<()> {
 
 fn log_gui(c: &Connection, id: i64, a: &Value) -> Result<()> {
     c.execute(
-        "INSERT INTO log(id,tool,args,result) VALUES(?,'browserlite',?,?)",
+        "INSERT INTO log(id,tool,args,result) VALUES(?,'browserfull',?,?)",
         params![
             id,
             json!({"action":a["action"],"source":"GUI"}).to_string(),

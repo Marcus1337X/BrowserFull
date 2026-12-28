@@ -1409,7 +1409,7 @@ impl CdpClient {
         self.ensure_answerable(method, &route)?;
         // Keep a bounded recovery window for responses that finish before
         // streamResourceContent attaches. Re-enabling Network resets the limits.
-        let params = if method == "Network.enable" && std::env::var_os("BROWSERLITE_ENV").is_some()
+        let params = if method == "Network.enable" && std::env::var_os("BROWSERFULL_ENV").is_some()
         {
             let mut options = params.unwrap_or_else(|| serde_json::json!({}));
             if let Some(fields) = options.as_object_mut() {

@@ -2,7 +2,7 @@
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
   ctx.font = '18px Arial'
-  ctx.fillText('BrowserLite 你好', 4, 20)
+  ctx.fillText('BrowserFull 你好', 4, 20)
   let gpu
   if (allowWebGL) {
     try {
@@ -14,7 +14,7 @@
   }
   const span = document.createElement('span')
   span.style.cssText = 'position:fixed;visibility:hidden;left:1.25px'
-  span.textContent = 'BrowserLite'
+  span.textContent = 'BrowserFull'
   document.documentElement.appendChild(span)
   const rect = span.getClientRects()[0]?.toJSON()
   span.remove()

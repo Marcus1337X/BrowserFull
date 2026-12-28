@@ -40,7 +40,7 @@ fn verified_payload() -> Result<Payload> {
         .metadata()?
         .len()
         .checked_sub(SIZE)
-        .ok_or("缺少内置指纹内核，请使用完整的一体版 BrowserLite.exe")?;
+        .ok_or("缺少内置指纹内核，请使用完整的一体版 BrowserFull.exe")?;
     exe.seek(SeekFrom::Start(start))?;
     let mut hash = Sha256::new();
     let mut block = vec![0u8; 128 * 1024];
@@ -52,7 +52,7 @@ fn verified_payload() -> Result<Payload> {
         hash.update(&block[..n]);
     }
     if hex::encode(hash.finalize()) != HASH {
-        return Err("内置指纹内核校验失败，请重新下载 BrowserLite.exe".into());
+        return Err("内置指纹内核校验失败，请重新下载 BrowserFull.exe".into());
     }
     exe.seek(SeekFrom::Start(start))?;
     Ok(Payload { exe, start })

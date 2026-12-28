@@ -1,6 +1,6 @@
-# BrowserLite MCP 工具清单
+# BrowserFull MCP 工具清单
 
-默认公开 98 个工具，禁用截图后为 96 个。除 browserlite、browserlite_debug 外，表中名称省略 agent_browser_ 前缀。指定环境时，browserlite 用数字 id，浏览器操作用六位字符串 session。
+默认公开 98 个工具，禁用截图后为 96 个。除 browserfull、browserfull_debug 外，表中名称省略 agent_browser_ 前缀。指定环境时，browserfull 用数字 id，浏览器操作用六位字符串 session。
 
 ## 会话与数据
 
@@ -58,7 +58,7 @@
 
 | 用途 | 数量 | 工具 |
 |---|---:|---|
-| 环境管理与调试 | 2 | `browserlite`、`browserlite_debug` |
+| 环境管理与调试 | 2 | `browserfull`、`browserfull_debug` |
 | 页面与会话 | 5 | `open`、`close`、`read`、`pushstate`、`session_info` |
 | 标签页、窗口和框架 | 8 | `tab_new`、`tab_list`、`tab_switch`、`tab_keep`、`tab_close`、`window_new`、`frame_switch`、`frame_main` |
 | 页面结构与定位 | 4 | `snapshot`、`get_attr`、`find`、`highlight` |

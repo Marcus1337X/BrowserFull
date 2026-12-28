@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.set_cpu("0.1%".into());
     ui.set_memory("43.0 MiB".into());
     ui.set_disk("998.2 MiB".into());
-    let path = r"C:\Tools\BrowserLite.exe";
+    let path = r"C:\Tools\BrowserFull.exe";
     ui.set_path(path.into());
     ui.set_clients(model(
         ["Codex", "Claude Code", "Antigravity"]
@@ -22,7 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 name: (*name).into(),
                 connected: i == 0,
                 command: format!(
-                    "{} mcp add BrowserLite -- '{path}' --mcp",
+                    "{} mcp add BrowserFull -- '{path}' --mcp",
                     ["codex", "claude", "agy"][i]
                 )
                 .into(),

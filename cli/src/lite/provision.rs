@@ -166,7 +166,7 @@ pub(super) fn refresh(c: &mut Connection, args: &Value, fingerprint: bool) -> Re
         (false, true) => debug::refresh_exit(id)?,
         (false, false) => proxy::test_config(&cfg["proxy"])?,
         (true, true) => {
-            let result = debug::invoke(id, &json!({"method":"BrowserLite.summary"}))?;
+            let result = debug::invoke(id, &json!({"method":"BrowserFull.summary"}))?;
             let fields = &result["result"]["value"];
             validate_fields(fields)?;
             let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
@@ -362,7 +362,7 @@ async fn observe(
     let result = debug::run(
         &browser.client,
         browser.active_session_id()?,
-        &json!({"method":"BrowserLite.summary"}),
+        &json!({"method":"BrowserFull.summary"}),
     )
     .await
     .map_err(|_| "指纹采集失败，请重试")?;

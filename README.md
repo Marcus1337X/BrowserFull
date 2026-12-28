@@ -1,21 +1,21 @@
-<p align="center"><img src="cli/ui/art/browserlite.png" width="64" height="64" alt="BrowserLite 指纹 B 图标"></p>
+<p align="center"><img src="cli/ui/art/browserfull.png" width="64" height="64" alt="BrowserFull 指纹 B 图标"></p>
 
-# BrowserLite
+# BrowserFull
 
 在 Windows 上让 AI 通过 MCP 操作浏览器。你可以在桌面管理独立环境、查看网页画面和操作日志，也可以让 Agent 分析网络请求、读取响应正文、导出 HAR。
 
-**[下载 BrowserLite.exe](https://github.com/Marcus1337X/BrowserFull/releases/latest/download/BrowserLite.exe)** · [所有版本](https://github.com/Marcus1337X/BrowserFull/releases) · [SHA-256 校验文件](https://github.com/Marcus1337X/BrowserFull/releases/latest/download/BrowserLite.exe.sha256) · [MCP 工具清单](MCP-Tools.md)
+**[下载与 SHA-256 校验文件](https://github.com/Marcus1337X/BrowserFull/releases/latest)** · [所有版本](https://github.com/Marcus1337X/BrowserFull/releases) · [MCP 工具清单](MCP-Tools.md)
 
 适用于 **Windows x64**。EXE 内置 Chromix、桌面面板和 MCP 服务。无需另装浏览器内核、Rust、Node.js 或 Python。
 
 ## 第一次使用
 
-1. **放好文件。** 把 `BrowserLite.exe` 放进可写目录，例如 `C:\工具\BrowserLite\`。双击启动，首次运行会在旁边的 `data\kernels` 解压内核。
+1. **放好文件。** 把 `BrowserFull.exe` 放进可写目录，例如 `C:\BrowserFull\`。双击启动，首次运行会在旁边的 `data\kernels` 解压内核。
 2. **创建环境。** 点击「环境 → 添加环境」，等待「正在生成指纹」结束。记下列表中的六位编号。首次启动列表为空。
 3. **连接客户端。** 打开「设置 → 连接」，选择 Codex、Claude Code 或 Antigravity，点击「一键配置」，重启对应客户端。看到「已连接」后即可操作。
 4. **试一次。** 把下面的示例编号换成自己的，发给已连接的 Agent。
 
-> 用 BrowserLite 在环境 123456 中打开 https://example.com/，告诉我页面标题和第一个链接的文字。页面先留着，我要查看画面。
+> 用 BrowserFull 在环境 123456 中打开 https://example.com/，告诉我页面标题和第一个链接的文字。页面先留着，我要查看画面。
 
 在「环境」中选中该环境，再点「画面」。浏览器在后台运行，画面只供查看。用完后，右键环境选择「停止环境」，或让 Agent 关闭它。
 
@@ -65,7 +65,7 @@ URL 的普通查询参数值也会替换。为还原大小写和编码，程序�
 
 让 Agent 在开始操作前开启录制，结束后停止录制。可以这样说。
 
-> 用 BrowserLite 在环境 123456 中开始网络录制，打开我指定的测试页并刷新一次。列出失败的请求、状态码和耗时，然后停止录制。不要输出 Cookie、令牌或请求正文。
+> 用 BrowserFull 在环境 123456 中开始网络录制，打开我指定的测试页并刷新一次。列出失败的请求、状态码和耗时，然后停止录制。不要输出 Cookie、令牌或请求正文。
 
 在需要核对正文时，让 Agent 检查 `complete`、字节数和 SHA-256。未完成的记录可能缺少数据。录制文件会持续占用磁盘，导出需要的记录后再清理。详见[工具和参数](MCP-Tools.md)。
 
@@ -76,8 +76,8 @@ URL 的普通查询参数值也会替换。为还原大小写和编码，程序�
 ```json
 {
   "mcpServers": {
-    "BrowserLite": {
-      "command": "C:\\工具\\BrowserLite\\BrowserLite.exe",
+    "BrowserFull": {
+      "command": "C:\\工具\\BrowserFull\\BrowserFull.exe",
       "args": ["--mcp"]
     }
   }
@@ -90,8 +90,8 @@ URL 的普通查询参数值也会替换。为还原大小写和编码，程序�
 在 Codex 的 `config.toml` 中配置以下条目。已使用一键配置时无需重复添加。
 
 ```toml
-[mcp_servers.BrowserLite]
-command = 'C:\工具\BrowserLite\BrowserLite.exe'
+[mcp_servers.BrowserFull]
+command = 'C:\BrowserFull\BrowserFull.exe'
 args = ["--mcp"]
 ```
 
@@ -102,6 +102,6 @@ args = ["--mcp"]
 - **数据位置**　环境、登录状态、配置、日志和已录制的网络数据都在 EXE 旁的 `data` 目录。配置和日志可能含有明文凭据。不要分享或提交该目录，只连接可信客户端。
 - **出口检测**　不设代理时使用当前网络。创建和启动环境时通过 [ipwho.is](https://ipwho.is/) 检测出口，服务会看到出口 IP。语言和时区自动匹配，不修改 Windows 设置。轮换代理可能使不同网站看到不同出口。
 - **升级或迁移**　先停止环境并退出面板和 MCP 客户端。升级只替换 EXE，保留 `data`。迁移时一起复制两者，移动后重新配置客户端路径。
-- **校验下载**　在 EXE 所在目录运行 `Get-FileHash .\BrowserLite.exe -Algorithm SHA256`，与同一版本的校验文件比对。
+- **校验下载**　在 EXE 所在目录运行 `Get-FileHash .\BrowserFull.exe -Algorithm SHA256`，与同一版本的校验文件比对。
 
 [许可证](LICENSE) · [第三方声明](NOTICE.md) · **[交给 Agent 继续开发](docs/AGENT-HANDOFF.md)**

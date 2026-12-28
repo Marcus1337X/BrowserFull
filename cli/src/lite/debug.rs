@@ -65,9 +65,9 @@ const METHODS: &[&str] = &[
     "Page.getResourceTree",
     "Page.getResourceContent",
     "Page.setLifecycleEventsEnabled",
-    "BrowserLite.fingerprint",
-    "BrowserLite.summary",
-    "BrowserLite.schedule",
+    "BrowserFull.fingerprint",
+    "BrowserFull.summary",
+    "BrowserFull.schedule",
 ];
 fn webgl_enabled(info: &Value) -> bool {
     matches!(
@@ -95,7 +95,7 @@ pub(crate) fn supports(method: &str) -> bool {
     METHODS.contains(&method)
 }
 pub fn schema() -> Value {
-    json!({"name":"browserlite_debug","description":"Use DevTools on an already open environment. params follows CDP. Events including scripts, pauses, errors, security and issues appear in browserlite timeline. Enable DOM before CSS. BrowserLite.schedule takes params.script to run without blocking while paused. Heap snapshots are streamed to disk.","inputSchema":{"type":"object","required":["method"],"properties":{"session":{"type":"string"},"method":{"enum":METHODS},"params":{"type":"object"}}}})
+    json!({"name":"browserfull_debug","description":"Use DevTools on an already open environment. params follows CDP. Events including scripts, pauses, errors, security and issues appear in browserfull timeline. Enable DOM before CSS. BrowserFull.schedule takes params.script to run without blocking while paused. Heap snapshots are streamed to disk.","inputSchema":{"type":"object","required":["method"],"properties":{"session":{"type":"string"},"method":{"enum":METHODS},"params":{"type":"object"}}}})
 }
 pub fn invoke(id: i64, a: &Value) -> Result<Value> {
     let msg = json!({"action":"evaluate","id":uuid::Uuid::new_v4().to_string(),"script":"void 0","liteDebug":a,"timeout":120000});
@@ -125,14 +125,14 @@ pub async fn run(client: &CdpClient, sid: &str, a: &Value) -> std::result::Resul
     }
     let mut params = a.get("params").cloned().unwrap_or_else(|| json!({}));
     let mut name = method;
-    if method == "BrowserLite.schedule" {
+    if method == "BrowserFull.schedule" {
         let js = params["script"].as_str().ok_or("script required")?;
         params =
             json!({"expression":format!("setTimeout(()=>{{ {js} }},50)"),"returnByValue":true});
         name = "Runtime.evaluate";
     }
-    if matches!(method, "BrowserLite.fingerprint" | "BrowserLite.summary") {
-        let script = if method == "BrowserLite.summary" {
+    if matches!(method, "BrowserFull.fingerprint" | "BrowserFull.summary") {
+        let script = if method == "BrowserFull.summary" {
             include_str!("standard.js")
         } else {
             include_str!("observe.js")

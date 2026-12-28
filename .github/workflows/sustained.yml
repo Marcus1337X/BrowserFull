@@ -20,22 +20,22 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.build }}
-          name: BrowserLite-windows-x64
+          name: BrowserFull-windows-x64
           path: dist
       - name: Verify package and isolate single EXE
         shell: pwsh
         run: |
-          $p='dist/BrowserLite-windows-x64.zip'
+          $p='dist/BrowserFull-windows-x64.zip'
           if ((Get-FileHash $p).Hash -ne ((Get-Content "$p.sha256").Split(' ')[0])) {throw 'Invalid package'}
           Expand-Archive $p -DestinationPath dist/package
           New-Item -ItemType Directory '独立 运行'
-          Copy-Item dist/package/BrowserLite.exe '独立 运行/'
-          Get-FileHash '独立 运行/BrowserLite.exe'
+          Copy-Item dist/package/BrowserFull.exe '独立 运行/'
+          Get-FileHash '独立 运行/BrowserFull.exe'
           python -m pip install psutil pywin32 --disable-pip-version-check
       - name: Sustained use and default timeout
         env:
           PYTHONUTF8: '1'
-        run: python -u scripts/acceptance.py "独立 运行/BrowserLite.exe" sustained
+        run: python -u scripts/acceptance.py "独立 运行/BrowserFull.exe" sustained
       - uses: actions/upload-artifact@v4
         if: always()
         with:

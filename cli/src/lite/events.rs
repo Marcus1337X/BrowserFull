@@ -15,11 +15,25 @@ CREATE TABLE IF NOT EXISTS logging_disabled(id INTEGER PRIMARY KEY CHECK(id=1));
 CREATE TRIGGER IF NOT EXISTS skip_operation_log BEFORE INSERT ON log
  WHEN EXISTS(SELECT 1 FROM logging_disabled)
  BEGIN SELECT RAISE(IGNORE); END;
-CREATE TRIGGER IF NOT EXISTS skip_tool_event BEFORE INSERT ON events
- WHEN NEW.session IS NULL AND (NEW.event GLOB 'agent_browser_*' OR NEW.event='browserlite_debug')
+CREATE TRIGGER IF NOT EXISTS skip_browserfull_tool_event BEFORE INSERT ON events
+ WHEN NEW.session IS NULL AND (NEW.event GLOB 'agent_browser_*' OR NEW.event='browserfull_debug')
  AND EXISTS(SELECT 1 FROM logging_disabled)
  BEGIN SELECT RAISE(IGNORE); END;
 ";
+
+// Translate stored debug steps only. Live MCP calls use the new names.
+pub(super) fn stored_step(mut tool: String, mut args: Value) -> Value {
+    if tool == "browserlite_debug" {
+        tool = "browserfull_debug".into();
+        if let Some(method) = args["method"]
+            .as_str()
+            .and_then(|m| m.strip_prefix("BrowserLite."))
+        {
+            args["method"] = json!(format!("BrowserFull.{method}"));
+        }
+    }
+    json!({"name":tool,"arguments":args})
+}
 
 pub(super) fn logging_disabled(c: &Connection) -> Result<bool> {
     Ok(
@@ -158,13 +172,13 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
             let mut data = vec![];
             for n in steps {
                 let (tool, args): (String, String) = c.query_row(
-                    "SELECT tool,args FROM log WHERE seq=? AND id=? AND tool!='browserlite'",
+                    "SELECT tool,args FROM log WHERE seq=? AND id=? AND tool NOT IN ('browserfull','browserlite')",
                     params![n.as_i64().ok_or("invalid step")?, id],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )?;
-                let args: Value = serde_json::from_str(&args)?;
-                crate::mcp::check_lite_call(&tool, &args)?;
-                data.push(json!({"name":tool,"arguments":args}));
+                let step = stored_step(tool, serde_json::from_str(&args)?);
+                crate::mcp::check_lite_call(step["name"].as_str().unwrap(), &step["arguments"])?;
+                data.push(step);
             }
             let mut steps = json!(data);
             mapping::Filters::load(c)?.outbound(c, id, &mut steps)?;
@@ -285,7 +299,7 @@ pub fn manage(c: &Connection, dir: &Path, id: i64, a: &Value) -> Result<Value> {
         if matches!(
             v["event"].as_str(),
             Some(
-                "BrowserLite.pageException"
+                "BrowserFull.pageException"
                     | "Runtime.exceptionThrown"
                     | "Network.loadingFailed"
                     | "Audits.issueAdded"
