@@ -5,6 +5,7 @@ use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 slint::include_modules!();
 mod client_setup;
 mod preview;
+mod site;
 
 fn model<T: 'static + Clone>(rows: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(rows))
@@ -169,6 +170,7 @@ fn load_keywords(ui: &Monitor, c: &Connection) -> Result<()> {
         active: r.enabled,
     });
     ui.set_keyword_rules(model(rows.collect()));
+    ui.invoke_filter_report();
     Ok(())
 }
 
@@ -183,7 +185,7 @@ fn change_keywords(ui: &Monitor, change: impl FnOnce(&mut Connection) -> Result<
             ui.set_dialog(0);
             ui.set_notice("".into());
         }
-        Err(e) if matches!(ui.get_dialog(), 7 | 8) => ui.set_notice(e.to_string().into()),
+        Err(e) if matches!(ui.get_dialog(), 7..=9) => ui.set_notice(e.to_string().into()),
         Err(e) => {
             toast(ui, &e.to_string());
             ui.set_toast_error(true);
@@ -541,6 +543,7 @@ fn progress_requires_a_live_unpublished_mcp_creation() {
 pub fn gui() -> Result<()> {
     let ui = Monitor::new()?;
     let preview = preview::install(&ui);
+    let analysis_job = site::install(&ui);
     let exe = env::current_exe()?;
     let weak = ui.as_weak();
     ui.on_move_by(move |x, y| {
@@ -1059,6 +1062,8 @@ pub fn gui() -> Result<()> {
             w.set_ready(true);
         },
     );
-    ui.run()?;
+    let result = ui.run();
+    analysis_job.borrow_mut().finish();
+    result?;
     Ok(())
 }

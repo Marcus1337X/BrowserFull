@@ -259,11 +259,33 @@ def envs():
 
 class Fixture(BaseHTTPRequestHandler):
     good = True
+    analyzed = threading.Event()
     checks = 0
     collecting = threading.Event()
     resume = threading.Event()
 
     def do_GET(self):
+        if self.path == "/analysis":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(b"""<!doctype html><title>Nebula</title>
+                <p>Nebula. Nebula. Nebula. Nebula.</p>
+                <p>Orbit. Orbit. Orbit.</p>
+                <a href="https://unused.invalid/">Skip</a>
+                <iframe hidden src="/hidden"></iframe>
+                <div style="height:1500px"></div><script>
+                onscroll=()=>{if(scrollY>200) fetch('/scrolled')};
+                </script>""")
+            return
+        if self.path in ("/hidden", "/scrolled"):
+            if self.path == "/scrolled":
+                Fixture.analyzed.set()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(b"<p>Hidden. Hidden. Hidden. Hidden. Hidden. Hidden.</p>")
+            return
         if self.path == "/profile":
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
@@ -371,6 +393,39 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, tempfile.Temporar
 
             wait(port_assigned)
             assert not envs()
+            click(238, TOP + 22)
+            click(mid, TOP + 44 + 47)
+            def type_chars(value):
+                for char in value:
+                    assert user.PostMessageW(hwnd, 0x100, 0xe7, 1)
+                    assert user.PostMessageW(hwnd, 0x102, ord(char), 1)
+                    assert user.PostMessageW(hwnd, 0x101, 0xe7, 0xC0000001)
+                    time.sleep(.04)
+            type_chars(f"http://127.0.0.1:{server.server_port}/analysis")
+            click(width - 180, TOP + 44 + 47)
+            assert Fixture.analyzed.wait(35), "Analysis did not reach the scrolled page"
+            def released():
+                with sqlite3.connect(db) as conn:
+                    return not conn.execute("SELECT 1 FROM env WHERE owner IS NOT NULL").fetchone()
+            wait(released, 35)
+            time.sleep(.8)
+            assert not envs()
+            with sqlite3.connect(db) as conn:
+                for table in ("log", "events", "bodies"):
+                    assert not conn.execute(f"SELECT 1 FROM {table}").fetchone(), table
+            for i in range(2):
+                click(47, TOP + 44 + 182 + 37 + 22 + 44*i)
+            click(width-104, height-bar-35)
+            for i, alias in enumerate(("Alpha", "Bravo")):
+                click(mid + 80, height/2 - 135 + 81 + 50*i)
+                type_chars(alias)
+            click(mid+230, height/2+135-38)
+            def saved_terms():
+                with sqlite3.connect(db) as conn:
+                    return conn.execute("SELECT original,replacement FROM keyword_rules ORDER BY original").fetchall()
+            wait(saved_terms)
+            assert saved_terms() == [("Nebula","Alpha"),("Orbit","Bravo")], saved_terms()
+            print("Automatic scrolling, visible text, batch rules, log isolation and slot release passed")
             click(64, TOP + 22)
             previous = user.GetClipboardSequenceNumber()
             click(260, command_y)

@@ -13,9 +13,9 @@ use tokio::{
 
 // A NULL configuration is invisible to list/select, but its owner reserves the
 // same single browser slot checked by MCP. No write lock spans browser startup.
-struct Slot(i64);
+pub(super) struct Slot(i64);
 impl Slot {
-    fn reserve(c: &mut Connection, creating: bool) -> Result<Self> {
+    pub(super) fn reserve(c: &mut Connection, creating: bool) -> Result<Self> {
         Self::try_reserve(c, creating)?.ok_or_else(|| "已有环境运行，请先关闭".into())
     }
 

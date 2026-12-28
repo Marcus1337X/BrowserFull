@@ -52,6 +52,19 @@ pub(super) fn list(c: &Connection) -> Result<Vec<Rule>> {
 }
 
 pub(super) fn save(c: &mut Connection, id: i32, original: &str, replacement: &str) -> Result<()> {
+    save_all(c, &[(id, original, replacement)])
+}
+
+pub(super) fn save_all(c: &mut Connection, rows: &[(i32, &str, &str)]) -> Result<()> {
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    for &(id, original, replacement) in rows {
+        save_row(&tx, id, original, replacement).map_err(|e| format!("{original} · {e}"))?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+fn save_row(tx: &Connection, id: i32, original: &str, replacement: &str) -> Result<()> {
     let (a, b) = (original.trim(), replacement.trim());
     if a.is_empty() || b.is_empty() {
         return Err("请填写原词和替换词".into());
@@ -59,7 +72,6 @@ pub(super) fn save(c: &mut Connection, id: i32, original: &str, replacement: &st
     if a == b {
         return Err("原词与替换词不能相同".into());
     }
-    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let conflict: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM keyword_rules WHERE id<>?1
          AND (original IN (?2,?3) OR replacement IN (?2,?3)))",
@@ -81,7 +93,6 @@ pub(super) fn save(c: &mut Connection, id: i32, original: &str, replacement: &st
     {
         return Err("该规则已删除".into());
     }
-    tx.commit()?;
     Ok(())
 }
 
