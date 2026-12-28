@@ -22,9 +22,11 @@ CREATE TRIGGER IF NOT EXISTS skip_tool_event BEFORE INSERT ON events
 ";
 
 pub(super) fn logging_disabled(c: &Connection) -> Result<bool> {
-    Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM logging_disabled)", [], |r| {
-        r.get(0)
-    })?)
+    Ok(
+        c.query_row("SELECT EXISTS(SELECT 1 FROM logging_disabled)", [], |r| {
+            r.get(0)
+        })?,
+    )
 }
 
 pub(super) fn set_logging_disabled(c: &Connection, disabled: bool) -> Result<()> {
