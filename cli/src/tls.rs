@@ -284,6 +284,7 @@ pub fn from_command(cmd: &serde_json::Value) -> Result<TrustOptions, String> {
 }
 
 /// One-line description of the selected roots, for `agent-browser doctor`.
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 pub fn describe(opts: &TrustOptions) -> String {
     let roots = if opts.use_system_ca {
         "system trust store"

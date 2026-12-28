@@ -260,6 +260,7 @@ pub struct ActiveSession {
     pub version: Option<String>,
 }
 
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 /// Why a session's sidecar files were cleaned up during a walk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CleanReason {
@@ -274,6 +275,7 @@ pub enum CleanReason {
     DashboardGone,
 }
 
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 /// A session whose sidecar files were removed as a side effect of a walk.
 #[derive(Debug, Clone)]
 pub struct CleanedSession {
@@ -281,6 +283,7 @@ pub struct CleanedSession {
     pub reason: CleanReason,
 }
 
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 /// Information about the standalone dashboard process, if any.
 #[derive(Debug, Clone, Copy)]
 pub struct DashboardInfo {
@@ -289,11 +292,13 @@ pub struct DashboardInfo {
 }
 
 /// Snapshot of daemon state under [`get_socket_dir()`] after a walk. Stale
-/// sidecar files are cleaned up as a side effect and recorded in `cleaned`.
+/// sidecar files are cleaned up. Only the diagnostic CLI retains a report.
 #[derive(Debug, Default)]
 pub struct DaemonInventory {
     pub sessions: Vec<ActiveSession>,
+    #[cfg(any(test, feature = "upstream-cli-tests"))]
     pub cleaned: Vec<CleanedSession>,
+    #[cfg(any(test, feature = "upstream-cli-tests"))]
     pub dashboard: Option<DashboardInfo>,
 }
 
@@ -310,7 +315,7 @@ pub fn read_session_version(session: &str) -> Option<String> {
 ///
 /// - Live daemons go into `sessions` with their `.version` file contents.
 /// - Stale entries (process gone, unreadable pid, orphaned `.sock`) are
-///   cleaned via [`cleanup_stale_files`] and recorded in `cleaned`.
+///   cleaned via [`cleanup_stale_files`].
 /// - `dashboard.pid` lands in `dashboard` with liveness info; if the
 ///   process is gone, the pid file is removed and a `DashboardGone` entry
 ///   is added to `cleaned`.
@@ -333,10 +338,14 @@ pub fn walk_daemons() -> DaemonInventory {
             if let Ok(s) = fs::read_to_string(entry.path()) {
                 if let Ok(pid) = s.trim().parse::<u32>() {
                     let alive = is_pid_alive(pid);
-                    inventory.dashboard = Some(DashboardInfo { pid, alive });
+                    #[cfg(any(test, feature = "upstream-cli-tests"))]
+                    {
+                        inventory.dashboard = Some(DashboardInfo { pid, alive });
+                    }
                     if !alive {
                         let _ = fs::remove_file(entry.path());
                         let _ = fs::remove_file(socket_dir.join("dashboard.config"));
+                        #[cfg(any(test, feature = "upstream-cli-tests"))]
                         inventory.cleaned.push(CleanedSession {
                             name: "dashboard".to_string(),
                             reason: CleanReason::DashboardGone,
@@ -359,6 +368,7 @@ pub fn walk_daemons() -> DaemonInventory {
             Some(p) => p,
             None => {
                 cleanup_stale_files(&session_name);
+                #[cfg(any(test, feature = "upstream-cli-tests"))]
                 inventory.cleaned.push(CleanedSession {
                     name: session_name,
                     reason: CleanReason::UnreadablePidFile,
@@ -369,6 +379,7 @@ pub fn walk_daemons() -> DaemonInventory {
 
         if !is_pid_alive(pid) {
             cleanup_stale_files(&session_name);
+            #[cfg(any(test, feature = "upstream-cli-tests"))]
             inventory.cleaned.push(CleanedSession {
                 name: session_name,
                 reason: CleanReason::ProcessGone,
@@ -396,6 +407,7 @@ pub fn walk_daemons() -> DaemonInventory {
                 let pid_path = SessionFile::Pid.path_in(&socket_dir, session_name);
                 if !pid_path.exists() {
                     cleanup_stale_files(session_name);
+                    #[cfg(any(test, feature = "upstream-cli-tests"))]
                     inventory.cleaned.push(CleanedSession {
                         name: session_name.to_string(),
                         reason: CleanReason::OrphanedSocket,

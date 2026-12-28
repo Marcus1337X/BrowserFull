@@ -1,3 +1,4 @@
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 use rust_embed::Embed;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -18,8 +19,9 @@ use super::origin::{
 };
 use super::FirefoxTabs;
 
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 #[derive(Embed)]
-#[folder = "../packages/dashboard/out/"]
+#[folder = "tests/fixtures/dashboard/"]
 struct DashboardAssets;
 
 pub(super) const CORS_HEADERS: &str = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\n";
@@ -388,6 +390,13 @@ pub(super) async fn relay_command_to_daemon(
     Ok(response_line.trim().to_string())
 }
 
+// The desktop preview uses WebSocket. BrowserFull has no web dashboard.
+#[cfg(not(any(test, feature = "upstream-cli-tests")))]
+pub(super) fn serve_embedded_file(_: &str) -> (&'static str, &'static str, Vec<u8>) {
+    ("404 Not Found", "text/plain; charset=utf-8", Vec::new())
+}
+
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 pub(super) fn serve_embedded_file(url_path: &str) -> (&'static str, &'static str, Vec<u8>) {
     let clean = url_path
         .split(['?', '#'])

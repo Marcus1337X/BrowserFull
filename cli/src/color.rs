@@ -46,6 +46,7 @@ pub fn green(text: &str) -> String {
 }
 
 /// Format text in yellow (warnings)
+#[cfg(any(test, feature = "upstream-cli-tests"))]
 pub fn yellow(text: &str) -> String {
     if is_enabled() {
         format!("\x1b[33m{}\x1b[0m", text)

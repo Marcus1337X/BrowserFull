@@ -17,7 +17,7 @@ path="src/main.rs"
 # Build the inherited CLI only as a separate regression fixture. The shipped
 # BrowserFull target keeps its restricted command set with any feature selection.
 [features]
-upstream-cli-tests = []
+upstream-cli-tests = ["dep:rust-embed"]
 
 [[bin]]
 name = "agent-browser-test"
@@ -67,7 +67,7 @@ hmac = "0.12"
 hex = "0.4"
 chrono = "0.4"
 urlencoding = "2"
-rust-embed = "8"
+rust-embed = { version = "8", optional = true }
 psl = "=2.1.246"
 encoding_rs = "0.8.35"
 tempfile = "3"
@@ -80,6 +80,7 @@ libc = "0.2"
 windows-sys = { version = "0.52", features = ["Win32_System_Console", "Win32_System_Threading", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_JobObjects", "Win32_System_StationsAndDesktops", "Win32_Graphics_Gdi"] }
 
 [dev-dependencies]
+rust-embed = "8"
 tokio = { version = "1", features = ["test-util"] }
 
 
